@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <Package Name="StudyZone Manager" Manufacturer="StudyZone" Version="1.0.0" UpgradeCode="72a1b3c4-5d6e-7f8a-9b0c-1d2e3f4a5b6c" Language="1033">
+    
+    <MajorUpgrade DowngradeErrorMessage="نسخة أحدث مثبتة بالفعل." />
+
+    <Icon Id="AppIcon.exe" SourceFile="logo.ico" />
+    <Property Id="ARPPRODUCTICON" Value="AppIcon.exe" />
+
+    <StandardDirectory Id="ProgramFiles64Folder">
+      <Directory Id="INSTALLFOLDER" Name="StudyZoneManager" />
+    </StandardDirectory>
+
+    <StandardDirectory Id="DesktopFolder" />
+
+   <ComponentGroup Id="MainComponents" Directory="INSTALLFOLDER">
+  <Component Id="MainExecutable" Guid="*">
+    <File Id="AppEXE" Source="StudyZoneApp.exe" KeyPath="yes">
+      <Shortcut Id="DesktopShortcut"
+                Directory="DesktopFolder"
+                Name="StudyZone Manager"
+                WorkingDirectory="INSTALLFOLDER"
+                Icon="AppIcon.exe"
+                Advertise="no" />
+    </File>
+  </Component>
+
+  <Component Id="DatabaseFile" Guid="*">
+    <File Id="DBFile" Source="studyzone.db" />
+  </Component>
+
+  <Component Id="IconFileComp" Guid="*">
+    <File Id="LogoFile" Source="logo.ico" />
+  </Component>
+  <Component Id="IniFileComp" Guid="*">
+    <File Id="IniFile" Source="logo.png" />
+  </Component>
+  <Component Id="ComFileComp" Guid="*">
+    <File Id="ComFile" Source="OfficalLogo.png" />
+  </Component>
+</ComponentGroup>
+
+    <Feature Id="MainFeature" Title="StudyZoneApp" Level="1">
+      <ComponentGroupRef Id="MainComponents" />
+    </Feature>
+  </Package>
+</Wix>
