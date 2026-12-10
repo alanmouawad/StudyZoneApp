@@ -1,18 +1,18 @@
 using System;
 using System.Collections.Generic;
 using System.Drawing;
-using System.Drawing.Drawing2D;
 using System.Windows.Forms;
 using Microsoft.Data.Sqlite;
 using System.IO;
 using System.Runtime.InteropServices;
+using System.Globalization;
 
 namespace StudyZoneApp
 {
     public class SettingsForm : Form
     {
-        private string dbPath = "Data Source=studyzone.db";
-        private Dictionary<string, TextBox> controlsDict = new Dictionary<string, TextBox>();
+        private readonly string dbPath = DatabaseManager.ConnectionString;
+        private readonly Dictionary<string, TextBox> controlsDict = new Dictionary<string, TextBox>();
 
         private Color navyDeep = Color.FromArgb(10, 25, 45);
         private Color navyPanel = Color.FromArgb(15, 35, 65);
@@ -33,7 +33,6 @@ namespace StudyZoneApp
             this.FormBorderStyle = FormBorderStyle.None;
             this.StartPosition = FormStartPosition.CenterParent;
 
-            // تعطيل كافة الخصائص التلقائية والاعتماد على التموضع اليدوي
             this.RightToLeft = RightToLeft.No;
             this.RightToLeftLayout = false;
 
@@ -64,22 +63,17 @@ namespace StudyZoneApp
 
             int currentY = 100;
 
-            // قسم المالية
             AddSection("المالية والوقت", ref currentY, new (string, string)[] {
                 ("سعر الساعة (ل.س)", "hourly_rate"),
                 ("رسم الاشتراك الشهري", "min_charge"),
                 ("الحد الأقصى للساعات", "max_session_hours")
             });
 
-            // قسم السعة
             AddSection("المقاعد والسعة", ref currentY, new (string, string)[] {
                 ("إجمالي المقاعد المتاحة", "total_seats")
             });
 
-            // قسم العمليات
             AddOperationsSection(ref currentY);
-
-            // أزرار التحكم السفلية
             AddFooterButtons();
 
             this.MouseDown += (s, e) => { if (e.Button == MouseButtons.Left) { ReleaseCapture(); SendMessage(this.Handle, 0x112, 0xf012, 0); } };
@@ -94,7 +88,6 @@ namespace StudyZoneApp
                 BackColor = navyPanel
             };
 
-            // عنوان القسم - ملتصق باليمين تماماً
             Label lblTitle = new Label
             {
                 Text = title,
@@ -102,14 +95,13 @@ namespace StudyZoneApp
                 ForeColor = goldColor,
                 Size = new Size(440, 30),
                 Location = new Point(10, 5),
-                TextAlign = ContentAlignment.MiddleRight // قوة التصاق لليمين
+                TextAlign = ContentAlignment.MiddleRight
             };
             p.Controls.Add(lblTitle);
 
             int itemY = 40;
             foreach (var item in items)
             {
-                // النص التوضيحي - ملتصق باليمين تماماً
                 Label lbl = new Label
                 {
                     Text = item.label,
@@ -119,7 +111,6 @@ namespace StudyZoneApp
                     TextAlign = ContentAlignment.MiddleRight
                 };
 
-                // خانة الإدخال - تحت النص
                 TextBox txt = new TextBox
                 {
                     Size = new Size(420, 30),
@@ -132,7 +123,6 @@ namespace StudyZoneApp
                     Tag = item.key
                 };
 
-                // منع الحروف
                 txt.KeyPress += (s, e) =>
                 {
                     if (!char.IsControl(e.KeyChar) && !char.IsDigit(e.KeyChar) && e.KeyChar != '.') e.Handled = true;
@@ -167,7 +157,6 @@ namespace StudyZoneApp
             p.Controls.Add(new Button { Text = "🚫 إنهاء الجلسات المتجاوزة", Size = new Size(420, 35), Location = new Point(20, 85), BackColor = dangerColor, ForeColor = Color.White, FlatStyle = FlatStyle.Flat });
             p.Controls.Add(new Button { Text = "🗑️ تصفير البيانات اليومية", Size = new Size(420, 35), Location = new Point(20, 125), BackColor = dangerColor, ForeColor = Color.White, FlatStyle = FlatStyle.Flat });
 
-            // ربط الأحداث
             ((Button)p.Controls[1]).Click += (s, e) => BackupDatabase();
             ((Button)p.Controls[2]).Click += (s, e) => ForceCloseOverdueSessions();
             ((Button)p.Controls[3]).Click += (s, e) => ResetDailyVisits();
@@ -182,7 +171,7 @@ namespace StudyZoneApp
             {
                 Text = "حفظ الإعدادات",
                 Size = new Size(160, 45),
-                Location = new Point(320, 785), // يمين النافذة
+                Location = new Point(320, 785),
                 BackColor = successColor,
                 ForeColor = Color.White,
                 FlatStyle = FlatStyle.Flat,
@@ -194,7 +183,7 @@ namespace StudyZoneApp
             {
                 Text = "إغلاق",
                 Size = new Size(160, 45),
-                Location = new Point(20, 785), // يسار النافذة
+                Location = new Point(20, 785),
                 BackColor = Color.FromArgb(60, 70, 90),
                 ForeColor = Color.White,
                 FlatStyle = FlatStyle.Flat,
@@ -206,42 +195,112 @@ namespace StudyZoneApp
             this.Controls.Add(btnClose);
         }
 
-        // --- الدوال المنطقية (ثابتة لم تتغير) ---
-        private void LoadCurrentSettings() { try { using var conn = new SqliteConnection(dbPath); conn.Open(); var cmd = new SqliteCommand("SELECT key, value FROM settings", conn); using var rdr = cmd.ExecuteReader(); while (rdr.Read()) { string key = rdr.GetString(0); if (controlsDict.ContainsKey(key)) controlsDict[key].Text = rdr.GetString(1); } } catch { } }
-        private void SaveSettings() { try { using var conn = new SqliteConnection(dbPath); conn.Open(); foreach (var item in controlsDict) { var cmd = new SqliteCommand("INSERT OR REPLACE INTO settings (key, value) VALUES (@key, @val)", conn); cmd.Parameters.AddWithValue("@val", item.Value.Text); cmd.Parameters.AddWithValue("@key", item.Key); cmd.ExecuteNonQuery(); } System.Media.SystemSounds.Question.Play(); RoyalAlert.Show("تم الحفظ بنجاح!"); this.Close(); } catch (Exception ex) { System.Media.SystemSounds.Hand.Play(); RoyalAlert.Show(ex.Message); } }
-        private void BackupDatabase() { try { string path = $"Backup_{DateTime.Now:yyyyMMdd_HHmm}.db"; File.Copy("studyzone.db", path, true); System.Media.SystemSounds.Question.Play(); RoyalAlert.Show("تمت النسخة الاحتياطية بنجاح."); } catch (Exception ex) { System.Media.SystemSounds.Hand.Play(); RoyalAlert.Show(ex.Message); } }
-        private void ResetDailyVisits() { if (RoyalAlert.Show("تصفير جميع سجلات الزيارات؟", "تحذير", true) == DialogResult.Yes) { try { using var conn = new SqliteConnection(dbPath); conn.Open(); new SqliteCommand("DELETE FROM visits", conn).ExecuteNonQuery(); System.Media.SystemSounds.Question.Play(); RoyalAlert.Show("تم التصفير."); } catch (Exception ex) { System.Media.SystemSounds.Hand.Play(); RoyalAlert.Show(ex.Message); } } }
+        private void LoadCurrentSettings()
+        {
+            try
+            {
+                using var conn = DatabaseManager.CreateOpenConnection();
+                using var cmd = new SqliteCommand("SELECT key, value FROM settings", conn);
+                using var rdr = cmd.ExecuteReader();
+                while (rdr.Read())
+                {
+                    string key = rdr.GetString(0);
+                    if (controlsDict.ContainsKey(key)) controlsDict[key].Text = rdr.GetString(1);
+                }
+            }
+            catch { }
+        }
+
+        private void SaveSettings()
+        {
+            try
+            {
+                using var conn = DatabaseManager.CreateOpenConnection();
+                using var trans = conn.BeginTransaction();
+                foreach (var item in controlsDict)
+                {
+                    using var cmd = new SqliteCommand("INSERT OR REPLACE INTO settings (key, value) VALUES (@key, @val)", conn, trans);
+                    cmd.Parameters.AddWithValue("@val", item.Value.Text.Trim());
+                    cmd.Parameters.AddWithValue("@key", item.Key);
+                    cmd.ExecuteNonQuery();
+                }
+                trans.Commit();
+                System.Media.SystemSounds.Question.Play();
+                RoyalAlert.Show("تم الحفظ بنجاح!");
+                this.Close();
+            }
+            catch (Exception ex)
+            {
+                System.Media.SystemSounds.Hand.Play();
+                RoyalAlert.Show(ex.Message);
+            }
+        }
+
+        private void BackupDatabase()
+        {
+            try
+            {
+                string sourcePath = DatabaseManager.GetDbFilePath();
+                string backupFolder = Path.GetDirectoryName(sourcePath) ?? AppDomain.CurrentDomain.BaseDirectory;
+                string destPath = Path.Combine(backupFolder, $"Backup_{DateTime.Now:yyyyMMdd_HHmm}.db");
+                File.Copy(sourcePath, destPath, true);
+                System.Media.SystemSounds.Question.Play();
+                RoyalAlert.Show($"تمت النسخة الاحتياطية بنجاح:\n{destPath}");
+            }
+            catch (Exception ex)
+            {
+                System.Media.SystemSounds.Hand.Play();
+                RoyalAlert.Show(ex.Message);
+            }
+        }
+
+        private void ResetDailyVisits()
+        {
+            if (RoyalAlert.Show("تصفير جميع سجلات الزيارات؟", "تحذير", true) == DialogResult.Yes)
+            {
+                try
+                {
+                    using var conn = DatabaseManager.CreateOpenConnection();
+                    using var cmd = new SqliteCommand("DELETE FROM visits", conn);
+                    cmd.ExecuteNonQuery();
+                    System.Media.SystemSounds.Question.Play();
+                    RoyalAlert.Show("تم التصفير.");
+                }
+                catch (Exception ex)
+                {
+                    System.Media.SystemSounds.Hand.Play();
+                    RoyalAlert.Show(ex.Message);
+                }
+            }
+        }
+
         private void ForceCloseOverdueSessions()
         {
             System.Media.SystemSounds.Asterisk.Play();
-            // 1. رسالة تنبيه عامة
             if (RoyalAlert.Show("سيتم إغلاق جميع الجلسات التي تجاوزت الحد الأقصى المسموح به.\nهل تريد الاستمرار؟",
                 "تأكيد العمليات", true) == DialogResult.No) return;
 
             try
             {
-                using var conn = new SqliteConnection(dbPath);
-                conn.Open();
+                using var conn = DatabaseManager.CreateOpenConnection();
 
-                // 2. جلب الإعدادات (السعر، الحد الأقصى، والحد الأدنى)
-                double maxHours = 0, hourlyRate = 0, minCharge = 0;
-                var cmdSettings = new SqliteCommand("SELECT key, value FROM settings WHERE key IN ('max_session_hours', 'hourly_rate', 'min_charge')", conn);
+                double maxHours = 0;
+                decimal hourlyRate = 0m, minCharge = 0m;
+                using (var cmdSettings = new SqliteCommand("SELECT key, value FROM settings WHERE key IN ('max_session_hours', 'hourly_rate', 'min_charge')", conn))
                 using (var rdr = cmdSettings.ExecuteReader())
                 {
                     while (rdr.Read())
                     {
                         string k = rdr.GetString(0);
-                        if (k == "max_session_hours") double.TryParse(rdr.GetString(1), out maxHours);
-                        if (k == "hourly_rate") double.TryParse(rdr.GetString(1), out hourlyRate);
-                        if (k == "min_charge") double.TryParse(rdr.GetString(1), out minCharge);
+                        string v = rdr.GetString(1);
+                        if (k == "max_session_hours") double.TryParse(v, NumberStyles.Any, CultureInfo.InvariantCulture, out maxHours);
+                        if (k == "hourly_rate") decimal.TryParse(v, NumberStyles.Any, CultureInfo.InvariantCulture, out hourlyRate);
+                        if (k == "min_charge") decimal.TryParse(v, NumberStyles.Any, CultureInfo.InvariantCulture, out minCharge);
                     }
                 }
 
-                // 3. جلب الجلسات المفتوحة
-                var cmdOpenVisits = new SqliteCommand("SELECT id, entry_time FROM visits WHERE exit_time IS NULL", conn);
-                int closedCount = 0;
-                List<(int id, double finalCost, int minutes)> toClose = new List<(int, double, int)>();
-
+                List<(int id, decimal finalCost, int minutes)> toClose = new List<(int, decimal, int)>();
+                using (var cmdOpenVisits = new SqliteCommand("SELECT id, entry_time FROM visits WHERE exit_time IS NULL", conn))
                 using (var rdr = cmdOpenVisits.ExecuteReader())
                 {
                     while (rdr.Read())
@@ -252,19 +311,18 @@ namespace StudyZoneApp
 
                         if (duration.TotalHours >= maxHours && maxHours > 0)
                         {
-                            // حساب التكلفة: إما السعر الفعلي أو الحد الأدنى (أيهما أكبر)
-                            double actualCost = duration.TotalHours * hourlyRate;
-                            double finalCost = Math.Max(actualCost, minCharge);
-
+                            decimal actualCost = (decimal)duration.TotalHours * hourlyRate;
+                            decimal finalCost = Math.Max(actualCost, minCharge);
                             toClose.Add((id, finalCost, (int)duration.TotalMinutes));
                         }
                     }
                 }
 
-                // 4. تنفيذ التحديث في قاعدة البيانات
+                int closedCount = 0;
+                using var trans = conn.BeginTransaction();
                 foreach (var v in toClose)
                 {
-                    var up = new SqliteCommand("UPDATE visits SET exit_time=@e, duration_minutes=@d, cost=@c WHERE id=@i", conn);
+                    using var up = new SqliteCommand("UPDATE visits SET exit_time=@e, duration_minutes=@d, cost=@c WHERE id=@i", conn, trans);
                     up.Parameters.AddWithValue("@e", DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss"));
                     up.Parameters.AddWithValue("@d", v.minutes);
                     up.Parameters.AddWithValue("@c", v.finalCost);
@@ -272,8 +330,8 @@ namespace StudyZoneApp
                     up.ExecuteNonQuery();
                     closedCount++;
                 }
+                trans.Commit();
 
-                // 5. رسالة التأكيد النهائية مع تفاصيل الحساب
                 string msg = $"تم إنهاء {closedCount} جلسة متجاوزة بنجاح.";
                 if (minCharge > 0)
                 {
@@ -281,7 +339,6 @@ namespace StudyZoneApp
                 }
                 System.Media.SystemSounds.Question.Play();
                 RoyalAlert.Show(msg, "تمت العملية");
-
             }
             catch (Exception ex)
             {

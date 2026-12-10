@@ -8,7 +8,6 @@ namespace StudyZoneApp
 {
     public partial class LoginForm : Form
     {
-        // --- الحقول الخاصة بالعناصر (تعريف شامل لمنع أخطاء CS0103) ---
         private Panel pnlHeader = default!;
         private PictureBox picLogo = default!;
         private TextBox txtUsername = default!;
@@ -16,19 +15,16 @@ namespace StudyZoneApp
         private Button btnLogin = default!;
         private Button btnExit = default!;
         private Label lblError = default!;
-        private string dbPath = "Data Source=studyzone.db";
 
-        // استيراد دالة لعمل زوايا مستديرة للفورم
         [DllImport("Gdi32.dll", EntryPoint = "CreateRoundRectRgn")]
         private static extern IntPtr CreateRoundRectRgn(int nLeftRect, int nTopRect, int nRightRect, int nBottomRect, int nWidthEllipse, int nHeightEllipse);
 
         public LoginForm()
         {
-            InitializeComponent(); 
+            InitializeComponent();
             this.StartPosition = FormStartPosition.CenterScreen;
         }
 
-        // --- دالة بناء الواجهة ---
         private void InitializeComponent()
         {
             this.pnlHeader = new Panel();
@@ -39,47 +35,42 @@ namespace StudyZoneApp
             this.btnExit = new Button();
             this.lblError = new Label();
 
-            // إعدادات الفورم الأساسية
             this.Size = new Size(350, 480);
             this.FormBorderStyle = FormBorderStyle.None;
             this.BackColor = Color.White;
             this.Region = Region.FromHrgn(CreateRoundRectRgn(0, 0, Width, Height, 25, 25));
 
-            // --- الجزء العلوي (Header) ---
-            pnlHeader.BackColor = Color.FromArgb(23, 42, 69); // اللون الكحلي الداكن المتناسق مع تطبيقك
+            pnlHeader.BackColor = Color.FromArgb(23, 42, 69);
             pnlHeader.Dock = DockStyle.Top;
-            pnlHeader.Height = 130; // زيادة الارتفاع ليعطي مساحة مريحة للوجو
+            pnlHeader.Height = 130;
 
-            // --- إعدادات اللوغو (بدلاً من العنوان النصي) ---
-            picLogo.Size = new Size(150, 150); 
-            // وضع اللوغو في منتصف الـ Panel تماماً
-            picLogo.Location = new Point((350 - picLogo.Width) / 2, 10); 
+            picLogo.Size = new Size(150, 150);
+            picLogo.Location = new Point((350 - picLogo.Width) / 2, 10);
             picLogo.SizeMode = PictureBoxSizeMode.Zoom;
             picLogo.BackColor = Color.Transparent;
-            
-            try {
-                // سيحاول البرنامج تحميل الصورة من مجلد البرنامج
-                if (System.IO.File.Exists("logo.png")) {
+
+            try
+            {
+                if (System.IO.File.Exists("logo.png"))
+                {
                     picLogo.Image = Image.FromFile("logo.png");
                 }
-            } catch { /* يترك فارغاً إذا تعذر التحميل */ }
+            }
+            catch { }
 
             pnlHeader.Controls.Add(picLogo);
 
-            // --- حقل اسم المستخدم (Username) ---
             txtUsername.Size = new Size(260, 35);
-            txtUsername.Location = new Point(45, 170); // إزاحة للأسفل قليلاً بعد الهيدر
+            txtUsername.Location = new Point(45, 170);
             txtUsername.Font = new Font("Segoe UI", 11);
             txtUsername.PlaceholderText = "المستخدم";
 
-            // --- حقل كلمة المرور (Password) ---
             txtPassword.Size = new Size(260, 35);
             txtPassword.Location = new Point(45, 230);
             txtPassword.Font = new Font("Segoe UI", 11);
             txtPassword.PlaceholderText = "كلمة المرور";
             txtPassword.UseSystemPasswordChar = true;
 
-            // --- رسالة الخطأ ---
             lblError.Size = new Size(260, 25);
             lblError.Location = new Point(45, 275);
             lblError.ForeColor = Color.Red;
@@ -87,7 +78,6 @@ namespace StudyZoneApp
             lblError.TextAlign = ContentAlignment.MiddleCenter;
             lblError.Visible = false;
 
-            // --- زر الدخول (Log in) ---
             btnLogin.Size = new Size(260, 45);
             btnLogin.Location = new Point(45, 320);
             btnLogin.BackColor = Color.FromArgb(23, 42, 69);
@@ -99,7 +89,6 @@ namespace StudyZoneApp
             btnLogin.FlatAppearance.BorderSize = 0;
             btnLogin.Click += BtnLogin_Click;
 
-            // --- زر الخروج (Cancel) ---
             btnExit.Size = new Size(260, 40);
             btnExit.Location = new Point(45, 380);
             btnExit.Text = "إغلاق";
@@ -108,7 +97,6 @@ namespace StudyZoneApp
             btnExit.Cursor = Cursors.Hand;
             btnExit.Click += (s, e) => Application.Exit();
 
-            // إضافة العناصر للفورم
             this.Controls.Add(pnlHeader);
             this.Controls.Add(txtUsername);
             this.Controls.Add(txtPassword);
@@ -117,49 +105,75 @@ namespace StudyZoneApp
             this.Controls.Add(btnExit);
         }
 
-        // --- المنطق البرمجي للتحقق من البيانات ---
         private void BtnLogin_Click(object? sender, EventArgs e)
+{
+    string user = txtUsername.Text.Trim();
+    string pass = txtPassword.Text;
+
+    if (string.IsNullOrEmpty(user) || string.IsNullOrEmpty(pass))
+    {
+        lblError.Text = "يرجى إدخال اسم المستخدم وكلمة المرور";
+        lblError.Visible = true;
+        return;
+    }
+
+    try
+    {
+        using var conn = DatabaseManager.CreateOpenConnection();
+        string sql = "SELECT id, password FROM users WHERE username = @u LIMIT 1";
+        using var cmd = new SqliteCommand(sql, conn);
+        cmd.Parameters.AddWithValue("@u", user);
+
+        int? userId = null;
+        string? storedValue = null;
+
+        using (var rdr = cmd.ExecuteReader())
         {
-            string user = txtUsername.Text.Trim();
-            string pass = txtPassword.Text.Trim();
-
-            if (string.IsNullOrEmpty(user) || string.IsNullOrEmpty(pass))
+            if (rdr.Read())
             {
-                lblError.Text = "Please fill all fields";
-                lblError.Visible = true;
-                return;
-            }
-
-            try
-            {
-                using (var conn = new SqliteConnection(dbPath))
-                {
-                    conn.Open();
-                    string sql = "SELECT COUNT(*) FROM users WHERE username = @u AND password = @p";
-                    using (var cmd = new SqliteCommand(sql, conn))
-                    {
-                        cmd.Parameters.AddWithValue("@u", user);
-                        cmd.Parameters.AddWithValue("@p", pass);
-                        
-                        int result = Convert.ToInt32(cmd.ExecuteScalar());
-
-                        if (result > 0)
-                        {
-                            this.DialogResult = DialogResult.OK; 
-                            this.Close();
-                        }
-                        else
-                        {
-                            lblError.Text = "Invalid username or password";
-                            lblError.Visible = true;
-                        }
-                    }
-                }
-            }
-            catch (Exception ex)
-            {
-                MessageBox.Show("Technical Error: " + ex.Message);
+                userId = rdr.GetInt32(0);
+                storedValue = rdr.IsDBNull(1) ? null : rdr.GetString(1);
             }
         }
+
+        if (userId == null || string.IsNullOrEmpty(storedValue))
+        {
+            lblError.Text = "اسم المستخدم أو كلمة المرور غير صحيحة";
+            lblError.Visible = true;
+            return;
+        }
+
+        bool isHashedFormat = storedValue.Split('.').Length == 3;
+        bool isValid = isHashedFormat
+            ? PasswordHasher.VerifyPassword(pass, storedValue)
+            : storedValue == pass;
+
+        if (isValid)
+        {
+            // Upgrade legacy plaintext password to PBKDF2 hash in place
+            if (!isHashedFormat)
+            {
+                string upgradedHash = PasswordHasher.HashPassword(pass);
+                using var updateCmd = new SqliteCommand("UPDATE users SET password = @p WHERE id = @id", conn);
+                updateCmd.Parameters.AddWithValue("@p", upgradedHash);
+                updateCmd.Parameters.AddWithValue("@id", userId.Value);
+                updateCmd.ExecuteNonQuery();
+            }
+
+            lblError.Visible = false;
+            this.DialogResult = DialogResult.OK;
+            this.Close();
+        }
+        else
+        {
+            lblError.Text = "اسم المستخدم أو كلمة المرور غير صحيحة";
+            lblError.Visible = true;
+        }
+    }
+    catch (Exception ex)
+    {
+        MessageBox.Show("Technical Error: " + ex.Message);
+    }
+}
     }
 }

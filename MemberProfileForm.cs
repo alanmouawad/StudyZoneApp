@@ -5,15 +5,16 @@ using Microsoft.Data.Sqlite;
 using System.Data;
 using System.Drawing.Drawing2D;
 using System.Runtime.InteropServices;
+using System.Globalization;
 
 namespace StudyZoneApp
 {
     public class MemberProfileForm : Form
     {
-        private int _memberId;
-        private string dbPath = "Data Source=studyzone.db";
+        private readonly int _memberId;
+        private readonly string dbPath = DatabaseManager.ConnectionString;
 
-        // ---  الألوان  ---
+        // --- الألوان ---
         private Color navyDeep = Color.FromArgb(10, 25, 45);
         private Color navyPanel = Color.FromArgb(15, 35, 65);
         private Color goldAccent = Color.FromArgb(212, 175, 55);
@@ -21,14 +22,18 @@ namespace StudyZoneApp
         private Color whiteSoft = Color.FromArgb(245, 245, 245);
         private Color inputBg = Color.FromArgb(25, 50, 85);
 
-        private TextBox txtName, txtPhone, txtNationalId, txtAddress;
-        private DateTimePicker dtpBirthDate;
-        private NumericUpDown numRechargeAmount;
-        private ComboBox cbMemberType;
-        private Label lblPoints, lblWalletBalance, lblHeaderName;
-        private DataGridView gridVisits;
+        private TextBox txtName = default!;
+        private TextBox txtPhone = default!;
+        private TextBox txtNationalId = default!;
+        private TextBox txtAddress = default!;
+        private DateTimePicker dtpBirthDate = default!;
+        private NumericUpDown numRechargeAmount = default!;
+        private ComboBox cbMemberType = default!;
+        private Label lblPoints = default!;
+        private Label lblWalletBalance = default!;
+        private Label lblHeaderName = default!;
+        private DataGridView gridVisits = default!;
 
-        // لاستدعاء فتح الروزنامة برمجياً
         [DllImport("user32.dll")]
         private static extern int SendMessage(IntPtr hWnd, int msg, int wParam, int lParam);
         private const int WM_SYSKEYDOWN = 0x0104;
@@ -86,13 +91,14 @@ namespace StudyZoneApp
                 Rectangle gradRect = new Rectangle(startX, headerPanel.Height - 15, lineWidth, 3);
                 using (LinearGradientBrush brush = new LinearGradientBrush(gradRect, Color.Transparent, goldAccent, 180f))
                 {
-                    ColorBlend blend = new ColorBlend();
-                    blend.Colors = new Color[] { Color.Transparent, goldAccent, Color.Transparent };
-                    blend.Positions = new float[] { 0.0f, 0.5f, 1.0f };
+                    ColorBlend blend = new ColorBlend
+                    {
+                        Colors = new Color[] { Color.Transparent, goldAccent, Color.Transparent },
+                        Positions = new float[] { 0.0f, 0.5f, 1.0f }
+                    };
                     brush.InterpolationColors = blend;
                     e.Graphics.FillRectangle(brush, gradRect);
                 }
-                
             };
             headerPanel.Controls.Add(lblHeaderName);
 
@@ -105,16 +111,12 @@ namespace StudyZoneApp
                 Padding = new Padding(20, 15, 20, 15)
             };
 
-            // تم عكس ترتيب الإضافة هنا ليظهر في الواجهة من الأعلى للأسفل:
-            // الاسم -> الموبايل -> الميلاد -> القومية -> العنوان -> التصنيف -> الزر
-
             Button btnUpdate = CreateStyledButton("حفظ التغييرات في البروفايل", goldAccent, navyDeep);
             btnUpdate.Dock = DockStyle.Top;
             btnUpdate.Height = 50;
             btnUpdate.Click += BtnUpdate_Click;
 
             Panel btnSpacer = new Panel { Dock = DockStyle.Top, Height = 20 };
-            // إضافة الزر والمساحة بعد الحقول (لأنها Dock.Top ستظهر تحتها)
             sidePanel.Controls.Add(btnSpacer);
             sidePanel.Controls.Add(btnUpdate);
 
@@ -127,8 +129,6 @@ namespace StudyZoneApp
             txtPhone = CreateRoyalInput(sidePanel, "رقم الموبايل:");
             txtPhone.KeyPress += NumericOnly_KeyPress;
             txtName = CreateRoyalInput(sidePanel, "الاسم الثلاثي:");
-
-
 
             // --- 3. اللوحة الرئيسية (الجدول) ---
             Panel mainContainer = new Panel { Dock = DockStyle.Fill, Padding = new Padding(30, 0, 30, 20) };
@@ -163,7 +163,7 @@ namespace StudyZoneApp
             bottomLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 30f));
             bottomLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 40f));
 
-            Panel pnlWallet = CreateStatBox("الرصيد المتاح", "0 S.P", Color.White, out lblWalletBalance);
+            Panel pnlWallet = CreateStatBox("الرصيد المتاح", "0 ل.س", Color.White, out lblWalletBalance);
             Panel pnlPoints = CreateStatBox("نقاط الولاء", "0", goldAccent, out lblPoints);
             Panel pnlRecharge = CreateRechargePanel();
 
@@ -178,8 +178,6 @@ namespace StudyZoneApp
             this.Controls.Add(mainContainer);
             this.Controls.Add(sidePanel);
             this.Controls.Add(headerPanel);
-            
-            
         }
 
         private Panel CreateRechargePanel()
@@ -193,13 +191,16 @@ namespace StudyZoneApp
                 ForeColor = Color.White,
                 Font = new Font("Segoe UI Semibold", 14, FontStyle.Bold),
                 BorderStyle = BorderStyle.None,
-                Maximum = 1000000,
+                Maximum = 10000000,
                 TextAlign = HorizontalAlignment.Center
             };
             Button btn = CreateStyledButton("تأكيد الشحن", goldAccent, navyDeep);
-            btn.Dock = DockStyle.Bottom; btn.Height = 40;
+            btn.Dock = DockStyle.Bottom;
+            btn.Height = 40;
             btn.Click += BtnRecharge_Click;
-            pnl.Controls.Add(numRechargeAmount); pnl.Controls.Add(lbl); pnl.Controls.Add(btn);
+            pnl.Controls.Add(numRechargeAmount);
+            pnl.Controls.Add(lbl);
+            pnl.Controls.Add(btn);
             return pnl;
         }
 
@@ -215,7 +216,8 @@ namespace StudyZoneApp
                 BorderStyle = BorderStyle.FixedSingle,
                 Font = new Font("Segoe UI Semibold", 11)
             };
-            container.Controls.Add(txt); container.Controls.Add(lbl);
+            container.Controls.Add(txt);
+            container.Controls.Add(lbl);
             parent.Controls.Add(container);
             return txt;
         }
@@ -233,13 +235,13 @@ namespace StudyZoneApp
                 CalendarForeColor = Color.White
             };
 
-            // فتح الروزنامة عند الضغط
             dtp.MouseDown += (s, e) =>
             {
                 SendMessage(dtp.Handle, WM_SYSKEYDOWN, VK_DOWN, 0);
             };
 
-            container.Controls.Add(dtp); container.Controls.Add(lbl);
+            container.Controls.Add(dtp);
+            container.Controls.Add(lbl);
             parent.Controls.Add(container);
             return dtp;
         }
@@ -258,49 +260,34 @@ namespace StudyZoneApp
                 Font = new Font("Segoe UI Semibold", 11)
             };
             cb.Items.AddRange(new string[] { "طالب مدرسة", "طالب جامعة", "عامل أونلاين", "غير ذلك" });
-            container.Controls.Add(cb); container.Controls.Add(lbl);
+            container.Controls.Add(cb);
+            container.Controls.Add(lbl);
             parent.Controls.Add(container);
             return cb;
         }
 
         private void SetupGridStyle()
-
         {
-
             gridVisits.DefaultCellStyle.BackColor = navyPanel;
-
             gridVisits.DefaultCellStyle.ForeColor = Color.White;
-
             gridVisits.DefaultCellStyle.SelectionBackColor = goldAccent;
-
             gridVisits.DefaultCellStyle.SelectionForeColor = navyDeep;
 
-
-
-            // الهيدر - موحد لكل الأعمدة (بما فيها الدخول)
-
             gridVisits.ColumnHeadersDefaultCellStyle.BackColor = navyDeep;
-
             gridVisits.ColumnHeadersDefaultCellStyle.ForeColor = Color.White;
-
             gridVisits.ColumnHeadersDefaultCellStyle.Font = new Font("Segoe UI Semibold", 10, FontStyle.Bold);
-
-            gridVisits.ColumnHeadersDefaultCellStyle.SelectionBackColor = navyDeep; // لمنع تغير اللون عند الضغط
-
+            gridVisits.ColumnHeadersDefaultCellStyle.SelectionBackColor = navyDeep;
             gridVisits.ColumnHeadersHeight = 45;
-
             gridVisits.ColumnHeadersBorderStyle = DataGridViewHeaderBorderStyle.None;
-
         }
-
-
 
         private Panel CreateStatBox(string title, string value, Color valColor, out Label valueLabel)
         {
             Panel card = new Panel { Dock = DockStyle.Fill, Margin = new Padding(5), BackColor = Color.FromArgb(25, 50, 90), BorderStyle = BorderStyle.FixedSingle };
             valueLabel = new Label { Text = value, ForeColor = valColor, Font = new Font("Segoe UI Semibold", 16, FontStyle.Bold), Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleCenter };
             Label lblT = new Label { Text = title, ForeColor = Color.Silver, Dock = DockStyle.Top, Height = 25, TextAlign = ContentAlignment.MiddleCenter, Font = new Font("Segoe UI Semibold", 9) };
-            card.Controls.Add(valueLabel); card.Controls.Add(lblT);
+            card.Controls.Add(valueLabel);
+            card.Controls.Add(lblT);
             return card;
         }
 
@@ -309,7 +296,7 @@ namespace StudyZoneApp
             return new Button { Text = text, BackColor = bg, ForeColor = fg, FlatStyle = FlatStyle.Flat, Cursor = Cursors.Hand, Font = new Font("Segoe UI Semibold", 11, FontStyle.Bold) };
         }
 
-        private void NumericOnly_KeyPress(object sender, KeyPressEventArgs e)
+        private void NumericOnly_KeyPress(object? sender, KeyPressEventArgs e)
         {
             if (!char.IsControl(e.KeyChar) && !char.IsDigit(e.KeyChar)) e.Handled = true;
         }
@@ -318,32 +305,26 @@ namespace StudyZoneApp
         {
             try
             {
-                using (var conn = new SqliteConnection(dbPath))
+                using var conn = DatabaseManager.CreateOpenConnection();
+                using var cmd = new SqliteCommand("SELECT * FROM members WHERE id = @id", conn);
+                cmd.Parameters.AddWithValue("@id", _memberId);
+                using var rdr = cmd.ExecuteReader();
+                if (rdr.Read())
                 {
-                    conn.Open();
-                    using (var cmd = new SqliteCommand("SELECT * FROM members WHERE id = @id", conn))
-                    {
-                        cmd.Parameters.AddWithValue("@id", _memberId);
-                        using (var rdr = cmd.ExecuteReader())
-                        {
-                            if (rdr.Read())
-                            {
-                                string fullName = rdr["full_name"].ToString();
-                                lblHeaderName.Text = $"{fullName} / {rdr["member_code"]}";
-                                txtName.Text = fullName;
-                                txtPhone.Text = rdr["phone"].ToString();
-                                txtNationalId.Text = rdr["national_id"].ToString();
-                                txtAddress.Text = rdr["address"].ToString();
-                                cbMemberType.SelectedItem = rdr["member_type"].ToString();
-                                lblPoints.Text = rdr["total_points"].ToString();
-                                decimal.TryParse(rdr["wallet_balance"]?.ToString(), out decimal bal);
-                                lblWalletBalance.Text = bal.ToString("N0") + " ل.س";
+                    string fullName = rdr["full_name"]?.ToString() ?? "";
+                    lblHeaderName.Text = $"{fullName} / {rdr["member_code"]}";
+                    txtName.Text = fullName;
+                    txtPhone.Text = rdr["phone"]?.ToString() ?? "";
+                    txtNationalId.Text = rdr["national_id"]?.ToString() ?? "";
+                    txtAddress.Text = rdr["address"]?.ToString() ?? "";
+                    cbMemberType.SelectedItem = rdr["member_type"]?.ToString();
+                    lblPoints.Text = rdr["total_points"]?.ToString() ?? "0";
 
-                                if (DateTime.TryParse(rdr["birth_date"]?.ToString(), out DateTime dob))
-                                    dtpBirthDate.Value = dob;
-                            }
-                        }
-                    }
+                    decimal.TryParse(rdr["wallet_balance"]?.ToString(), NumberStyles.Any, CultureInfo.InvariantCulture, out decimal bal);
+                    lblWalletBalance.Text = bal.ToString("N0") + " ل.س";
+
+                    if (DateTime.TryParse(rdr["birth_date"]?.ToString(), out DateTime dob))
+                        dtpBirthDate.Value = dob;
                 }
             }
             catch { }
@@ -354,64 +335,57 @@ namespace StudyZoneApp
             DataTable dt = new DataTable();
             try
             {
-                using (var conn = new SqliteConnection(dbPath))
-                {
-                    conn.Open();
-                    string sql = @"SELECT 
-                                    strftime('%Y-%m-%d', entry_time) as 'اليوم', 
-                                    CASE 
-                                        WHEN entry_time = exit_time AND (seat_number = 0 OR seat_number IS NULL) 
-                                        THEN '---' 
-                                        ELSE strftime('%H:%M', entry_time) 
-                                    END as 'ساعة الدخول',
-                                    CASE 
-                                        WHEN entry_time = exit_time AND (seat_number = 0 OR seat_number IS NULL) 
-                                        THEN 'تجديد اشتراك' 
-                                        ELSE COALESCE(strftime('%H:%M', exit_time), 'قيد الجلسة') 
-                                    END as 'ساعة الخروج', 
-                                    CASE 
-                                        WHEN seat_number = 0 OR seat_number IS NULL THEN 'إدارة' 
-                                        ELSE CAST(seat_number AS TEXT) 
-                                    END as 'رقم المقعد', 
-                                    COALESCE(cost, 0) as 'التكلفة' 
-                                FROM visits 
-                                WHERE member_id = @id 
-                                ORDER BY id DESC";
-                    using (var cmd = new SqliteCommand(sql, conn))
-                    {
-                        cmd.Parameters.AddWithValue("@id", _memberId);
-                        dt.Load(cmd.ExecuteReader());
-                    }
-                }
+                using var conn = DatabaseManager.CreateOpenConnection();
+                string sql = @"SELECT
+                                strftime('%Y-%m-%d', entry_time) as 'اليوم',
+                                CASE
+                                    WHEN entry_time = exit_time AND (seat_number = '0' OR seat_number IS NULL)
+                                    THEN '---'
+                                    ELSE strftime('%H:%M', entry_time)
+                                END as 'ساعة الدخول',
+                                CASE
+                                    WHEN entry_time = exit_time AND (seat_number = '0' OR seat_number IS NULL)
+                                    THEN 'تجديد اشتراك'
+                                    ELSE COALESCE(strftime('%H:%M', exit_time), 'قيد الجلسة')
+                                END as 'ساعة الخروج',
+                                CASE
+                                    WHEN seat_number = '0' OR seat_number IS NULL THEN 'إدارة'
+                                    ELSE CAST(seat_number AS TEXT)
+                                END as 'رقم المقعد',
+                                COALESCE(cost, 0) as 'التكلفة'
+                            FROM visits
+                            WHERE member_id = @id
+                            ORDER BY id DESC";
+                using var cmd = new SqliteCommand(sql, conn);
+                cmd.Parameters.AddWithValue("@id", _memberId);
+                using var rdr = cmd.ExecuteReader();
+                dt.Load(rdr);
                 gridVisits.DataSource = dt;
-                // التأكد من تطبيق التنسيق بعد تحميل البيانات
                 gridVisits.ColumnHeadersDefaultCellStyle.BackColor = navyDeep;
                 gridVisits.ColumnHeadersDefaultCellStyle.ForeColor = Color.White;
             }
             catch { }
         }
 
-        private void BtnUpdate_Click(object sender, EventArgs e)
+        private void BtnUpdate_Click(object? sender, EventArgs e)
         {
             if (string.IsNullOrWhiteSpace(txtName.Text)) return;
             try
             {
-                using (var conn = new SqliteConnection(dbPath))
-                {
-                    conn.Open();
-                    string sql = @"UPDATE members SET full_name=@name, phone=@phone, national_id=@nid, address=@addr, member_type=@type, birth_date=@dob WHERE id=@id";
-                    using (var cmd = new SqliteCommand(sql, conn))
-                    {
-                        cmd.Parameters.AddWithValue("@name", txtName.Text.Trim());
-                        cmd.Parameters.AddWithValue("@phone", txtPhone.Text.Trim());
-                        cmd.Parameters.AddWithValue("@nid", txtNationalId.Text.Trim());
-                        cmd.Parameters.AddWithValue("@addr", txtAddress.Text.Trim());
-                        cmd.Parameters.AddWithValue("@dob", dtpBirthDate.Value.ToString("yyyy-MM-dd"));
-                        cmd.Parameters.AddWithValue("@type", cbMemberType.SelectedItem?.ToString() ?? "");
-                        cmd.Parameters.AddWithValue("@id", _memberId);
-                        cmd.ExecuteNonQuery();
-                    }
-                }
+                using var conn = DatabaseManager.CreateOpenConnection();
+                string sql = @"UPDATE members
+                               SET full_name=@name, phone=@phone, national_id=@nid, address=@addr, member_type=@type, birth_date=@dob
+                               WHERE id=@id";
+                using var cmd = new SqliteCommand(sql, conn);
+                cmd.Parameters.AddWithValue("@name", txtName.Text.Trim());
+                cmd.Parameters.AddWithValue("@phone", txtPhone.Text.Trim());
+                cmd.Parameters.AddWithValue("@nid", txtNationalId.Text.Trim());
+                cmd.Parameters.AddWithValue("@addr", txtAddress.Text.Trim());
+                cmd.Parameters.AddWithValue("@dob", dtpBirthDate.Value.ToString("yyyy-MM-dd"));
+                cmd.Parameters.AddWithValue("@type", cbMemberType.SelectedItem?.ToString() ?? "");
+                cmd.Parameters.AddWithValue("@id", _memberId);
+                cmd.ExecuteNonQuery();
+
                 LoadMemberData();
                 System.Media.SystemSounds.Question.Play();
                 RoyalAlert.Show("تم تحديث البروفايل بنجاح");
@@ -423,7 +397,7 @@ namespace StudyZoneApp
             }
         }
 
-        private void BtnRecharge_Click(object sender, EventArgs e)
+        private void BtnRecharge_Click(object? sender, EventArgs e)
         {
             if (numRechargeAmount.Value <= 0) return;
             System.Media.SystemSounds.Question.Play();
@@ -431,18 +405,15 @@ namespace StudyZoneApp
             {
                 try
                 {
-                    using (var conn = new SqliteConnection(dbPath))
-                    {
-                        conn.Open();
-                        string sql = "UPDATE members SET wallet_balance = wallet_balance + @amt WHERE id = @id";
-                        using (var cmd = new SqliteCommand(sql, conn))
-                        {
-                            cmd.Parameters.AddWithValue("@amt", numRechargeAmount.Value);
-                            cmd.Parameters.AddWithValue("@id", _memberId);
-                            cmd.ExecuteNonQuery();
-                        }
-                    }
-                    numRechargeAmount.Value = 0; LoadMemberData();
+                    using var conn = DatabaseManager.CreateOpenConnection();
+                    string sql = "UPDATE members SET wallet_balance = COALESCE(wallet_balance, 0) + @amt WHERE id = @id";
+                    using var cmd = new SqliteCommand(sql, conn);
+                    cmd.Parameters.AddWithValue("@amt", numRechargeAmount.Value);
+                    cmd.Parameters.AddWithValue("@id", _memberId);
+                    cmd.ExecuteNonQuery();
+
+                    numRechargeAmount.Value = 0;
+                    LoadMemberData();
                 }
                 catch (Exception ex)
                 {
@@ -451,55 +422,57 @@ namespace StudyZoneApp
                 }
             }
         }
-        // --- معالجة آخر تابعين باستخدام _memberId ---
-
-        // --- حل مشكلة القفل والتعليق نهائياً ---
 
         private void CheckAndRenewSubscription()
         {
-            // متغيرات لتخزين القيم المسترجعة لغلق الاتصال بسرعة
-            string name = ""; double wallet = 0; double fee = 0;
-            int currentSubId = 0; DateTime oldEnd = DateTime.Today;
+            string name = "";
+            decimal wallet = 0m;
+            decimal fee = 0m;
+            int currentSubId = 0;
+            DateTime oldEnd = DateTime.Today;
             bool foundSubscription = false;
 
             try
             {
-                using (var conn = new SqliteConnection(dbPath))
+                using (var conn = DatabaseManager.CreateOpenConnection())
                 {
-                    conn.Open();
-                    // 1. جلب البيانات الأساسية (نستعمل القارئ ونغلقه فوراً)
-                    using (var cmd = new SqliteCommand("SELECT full_name, wallet_balance FROM members WHERE id = @id", conn))
+                    using (var cmd = new SqliteCommand("SELECT full_name, COALESCE(wallet_balance, 0) FROM members WHERE id = @id", conn))
                     {
                         cmd.Parameters.AddWithValue("@id", _memberId);
-                        using (var rdr = cmd.ExecuteReader()) { if (rdr.Read()) { name = rdr.GetString(0); wallet = rdr.GetDouble(1); } }
+                        using var rdr = cmd.ExecuteReader();
+                        if (rdr.Read())
+                        {
+                            name = rdr.GetString(0);
+                            wallet = rdr.GetDecimal(1);
+                        }
                     }
 
-                    // 2. جلب سعر التجديد
                     using (var cmd = new SqliteCommand("SELECT value FROM settings WHERE key = 'min_charge' LIMIT 1", conn))
                     {
-                        var val = cmd.ExecuteScalar(); fee = val != null ? Convert.ToDouble(val) : 0;
+                        var val = cmd.ExecuteScalar();
+                        if (val != null)
+                        {
+                            decimal.TryParse(val.ToString(), NumberStyles.Any, CultureInfo.InvariantCulture, out fee);
+                        }
                     }
 
-                    // 3. فحص الاشتراك
                     string sqlSub = "SELECT sub_id, end_date FROM subscriptions WHERE member_id = @id AND is_active = 1 ORDER BY end_date DESC LIMIT 1";
                     using (var cmd = new SqliteCommand(sqlSub, conn))
                     {
                         cmd.Parameters.AddWithValue("@id", _memberId);
-                        using (var rdr = cmd.ExecuteReader())
+                        using var rdr = cmd.ExecuteReader();
+                        if (rdr.Read())
                         {
-                            if (rdr.Read())
-                            {
-                                currentSubId = rdr.GetInt32(0);
-                                oldEnd = DateTime.Parse(rdr.GetString(1));
-                                foundSubscription = true;
-                            }
+                            currentSubId = rdr.GetInt32(0);
+                            oldEnd = DateTime.Parse(rdr.GetString(1));
+                            foundSubscription = true;
                         }
                     }
-                } // هنا تم إغلاق الاتصال وتحرير القاعدة تماماً
+                }
 
                 if (foundSubscription)
                 {
-                    int days = (oldEnd - DateTime.Today).Days;
+                    int days = (oldEnd.Date - DateTime.Today).Days;
                     if (days <= 2)
                     {
                         string msg = days < 0 ? "منتهي" : $"ينتهي خلال {days} يوم";
@@ -514,53 +487,62 @@ namespace StudyZoneApp
             catch (Exception ex) { Console.WriteLine("Check Error: " + ex.Message); }
         }
 
-        private void ProcessInstantRenewal(int memberId, int oldSubId, double amount, DateTime oldEndDate)
+        private void ProcessInstantRenewal(int memberId, int oldSubId, decimal amount, DateTime oldEndDate)
         {
             try
             {
-                using (var conn = new SqliteConnection(dbPath))
+                using var conn = DatabaseManager.CreateOpenConnection();
+                using var trans = conn.BeginTransaction();
+
+                try
                 {
-                    conn.Open();
-                    // تعيين مهلة انتظار لمنع خطأ Busy
-                    //  using (var cmdBusy = new SqliteCommand("PRAGMA busy_timeout = 10000;", conn)) { cmdBusy.ExecuteNonQuery(); }
-
-                    using (var trans = conn.BeginTransaction())
+                    using (var cmd = new SqliteCommand("UPDATE members SET wallet_balance = COALESCE(wallet_balance, 0) - @a WHERE id = @id", conn, trans))
                     {
-                        try
-                        {
-                            // 1. خصم المحفظة
-                            using (var cmd = new SqliteCommand("UPDATE members SET wallet_balance = wallet_balance - @a WHERE id = @id", conn, trans))
-                            { cmd.Parameters.AddWithValue("@a", (decimal)amount); cmd.Parameters.AddWithValue("@id", memberId); cmd.ExecuteNonQuery(); }
-
-                            // 2. إيقاف القديم
-                            using (var cmd = new SqliteCommand("UPDATE subscriptions SET is_active = 0 WHERE sub_id = @sid", conn, trans))
-                            { cmd.Parameters.AddWithValue("@sid", oldSubId); cmd.ExecuteNonQuery(); }
-
-                            // 3. إضافة الجديد
-                            DateTime start = oldEndDate > DateTime.Today ? oldEndDate : DateTime.Today;
-                            DateTime end = start.AddMonths(1);
-                            string ins = "INSERT INTO subscriptions (member_id, sub_type, start_date, end_date, price_paid, is_active) VALUES (@m, 'Wallet', @s, @e, @p, 1)";
-                            using (var cmd = new SqliteCommand(ins, conn, trans))
-                            {
-                                cmd.Parameters.AddWithValue("@m", memberId); cmd.Parameters.AddWithValue("@s", start.ToString("yyyy-MM-dd"));
-                                cmd.Parameters.AddWithValue("@e", end.ToString("yyyy-MM-dd")); cmd.Parameters.AddWithValue("@p", amount);
-                                cmd.ExecuteNonQuery();
-                            }
-                            // 3. من أجل أن يظهر في السجل المالي 
-                            string in4 = "INSERT INTO visits (member_id, seat_number, entry_time, exit_time, duration_minutes, cost) VALUES (@m, '0', @s, @e, 0, @a)";
-                            using (var cmd = new SqliteCommand(in4, conn, trans))
-                            {
-                                cmd.Parameters.AddWithValue("@m", memberId); cmd.Parameters.AddWithValue("@s", DateTime.Today.ToString("yyyy-MM-dd"));
-                                cmd.Parameters.AddWithValue("@e", DateTime.Today.ToString("yyyy-MM-dd")); cmd.Parameters.AddWithValue("@a", amount);
-                                cmd.ExecuteNonQuery();
-                            }
-
-                            trans.Commit();
-                            RoyalAlert.Show("تم التجديد بنجاح.");
-                            LoadMemberData(); // تحديث الواجهة
-                        }
-                        catch { trans.Rollback(); throw; }
+                        cmd.Parameters.AddWithValue("@a", amount);
+                        cmd.Parameters.AddWithValue("@id", memberId);
+                        cmd.ExecuteNonQuery();
                     }
+
+                    using (var cmd = new SqliteCommand("UPDATE subscriptions SET is_active = 0 WHERE sub_id = @sid", conn, trans))
+                    {
+                        cmd.Parameters.AddWithValue("@sid", oldSubId);
+                        cmd.ExecuteNonQuery();
+                    }
+
+                    DateTime start = oldEndDate > DateTime.Today ? oldEndDate : DateTime.Today;
+                    DateTime end = start.AddMonths(1);
+                    string ins = @"INSERT INTO subscriptions (member_id, sub_type, start_date, end_date, price_paid, is_active)
+                                   VALUES (@m, 'Wallet', @s, @e, @p, 1)";
+                    using (var cmd = new SqliteCommand(ins, conn, trans))
+                    {
+                        cmd.Parameters.AddWithValue("@m", memberId);
+                        cmd.Parameters.AddWithValue("@s", start.ToString("yyyy-MM-dd"));
+                        cmd.Parameters.AddWithValue("@e", end.ToString("yyyy-MM-dd"));
+                        cmd.Parameters.AddWithValue("@p", amount);
+                        cmd.ExecuteNonQuery();
+                    }
+
+                    string nowStr = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss");
+                    string in4 = @"INSERT INTO visits (member_id, seat_number, entry_time, exit_time, duration_minutes, cost)
+                                   VALUES (@m, '0', @s, @e, 0, @a)";
+                    using (var cmd = new SqliteCommand(in4, conn, trans))
+                    {
+                        cmd.Parameters.AddWithValue("@m", memberId);
+                        cmd.Parameters.AddWithValue("@s", nowStr);
+                        cmd.Parameters.AddWithValue("@e", nowStr);
+                        cmd.Parameters.AddWithValue("@a", amount);
+                        cmd.ExecuteNonQuery();
+                    }
+
+                    trans.Commit();
+                    RoyalAlert.Show("تم التجديد بنجاح.");
+                    LoadMemberData();
+                    LoadVisitHistory();
+                }
+                catch
+                {
+                    trans.Rollback();
+                    throw;
                 }
             }
             catch (Exception ex) { RoyalAlert.Show("خطأ في التجديد: " + ex.Message); }
