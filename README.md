@@ -103,11 +103,11 @@ StudyZoneApp/
 
 | Dashboard & Seat Map | Member Profile & Wallet |
 | :---: | :---: |
-| ![Dashboard](docs/screenshots/dashboard.png) | ![Member Profile](docs/screenshots/member-profile.png) |
+| ![Dashboard](docs/dashboard.png) | ![Map](docs/booked_location.png) | ![Member Profile](docs/member_profile.png) |
 
 | Bookings Manager | Financial Reports |
 | :---: | :---: |
-| ![Bookings](docs/screenshots/bookings.png) | ![Reports](docs/screenshots/reports.png) |
+| ![Bookings](docs/add_bookings.png) | ![Reports](docs/reports.png) |
 
 ---
 
@@ -115,7 +115,7 @@ StudyZoneApp/
 
 * [ ] Add in-app user management and password change screen.
 * [ ] Add export to Excel/PDF for financial and attendance reports.
-* [ ] Add unit test suite for booking conflict detection and billing calculations.
+* [ ] Add English version. 
 
 ---
 
