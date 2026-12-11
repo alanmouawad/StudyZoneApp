@@ -1,7 +1,5 @@
 using System;
-using System.Collections.Generic;
 using System.Drawing;
-using System.Drawing.Drawing2D;
 using System.Windows.Forms;
 using Microsoft.Data.Sqlite;
 using System.Runtime.InteropServices;
@@ -10,21 +8,19 @@ namespace StudyZoneApp
 {
     public class QuickMemberSelectForm : Form
     {
-        // --- الإعدادات والبيانات ---
-        private string dbPath = "Data Source=studyzone.db";
+        // --- البيانات ---
         public int SelectedMemberId { get; private set; } = -1;
         public string SelectedMemberName { get; private set; } = "";
 
-        // --- الألوان ا ---
+        // --- الألوان ---
         private Color navyDeep = Color.FromArgb(10, 25, 45);
         private Color navyPanel = Color.FromArgb(15, 35, 65);
         private Color goldColor = Color.FromArgb(255, 215, 0);
         private Color inputBg = Color.FromArgb(25, 50, 85);
-        private Color accentBlue = Color.FromArgb(0, 122, 255);
 
         // --- العناصر ---
-        private TextBox txtSearch;
-        private ListBox lstMembers;
+        private TextBox txtSearch = default!;
+        private ListBox lstMembers = default!;
 
         // --- استيراد دوال السحب للنافذة بدون إطار ---
         [DllImport("user32.DLL", EntryPoint = "ReleaseCapture")]
@@ -40,9 +36,10 @@ namespace StudyZoneApp
             this.FormBorderStyle = FormBorderStyle.None;
             this.StartPosition = FormStartPosition.CenterParent;
             this.RightToLeft = RightToLeft.Yes;
+            this.DoubleBuffered = true;
 
             InitializeRoyalUI();
-            LoadAllMembers(""); // تحميل أولي
+            this.Shown += (s, e) => LoadAllMembers("");
         }
 
         private void InitializeRoyalUI()
@@ -91,7 +88,7 @@ namespace StudyZoneApp
             txtSearch.TextChanged += (s, e) => LoadAllMembers(txtSearch.Text);
             txtSearch.KeyDown += TxtSearch_KeyDown;
 
-            // 4. حاوية القائمة (لإضافة لمسة جمالية)
+            // 4. حاوية القائمة
             Panel listWrapper = new Panel
             {
                 Size = new Size(410, 350),
@@ -141,7 +138,11 @@ namespace StudyZoneApp
                 Cursor = Cursors.Hand
             };
             btnCancel.FlatAppearance.BorderSize = 0;
-            btnCancel.Click += (s, e) => this.Close();
+            btnCancel.Click += (s, e) =>
+            {
+                this.DialogResult = DialogResult.Cancel;
+                this.Close();
+            };
 
             // إضافة العناصر للنموذج
             this.Controls.Add(lblTitle);
@@ -152,7 +153,14 @@ namespace StudyZoneApp
             this.Controls.Add(btnCancel);
 
             // تفعيل سحب النافذة من أي مكان فارغ
-            this.MouseDown += (s, e) => { if (e.Button == MouseButtons.Left) { ReleaseCapture(); SendMessage(this.Handle, 0x112, 0xf012, 0); } };
+            this.MouseDown += (s, e) =>
+            {
+                if (e.Button == MouseButtons.Left)
+                {
+                    ReleaseCapture();
+                    SendMessage(this.Handle, 0x112, 0xf012, 0);
+                }
+            };
         }
 
         private void LoadAllMembers(string filter = "")
@@ -160,36 +168,38 @@ namespace StudyZoneApp
             lstMembers.Items.Clear();
             try
             {
-                using (var conn = new SqliteConnection(dbPath))
+                using var conn = DatabaseManager.CreateOpenConnection();
+                string sql = @"SELECT id, full_name, member_code
+                               FROM members
+                               WHERE full_name LIKE @filter OR IFNULL(member_code, '') LIKE @filter
+                               ORDER BY full_name ASC
+                               LIMIT 50";
+                using var cmd = new SqliteCommand(sql, conn);
+                cmd.Parameters.AddWithValue("@filter", $"%{filter.Trim()}%");
+
+                using var rdr = cmd.ExecuteReader();
+                while (rdr.Read())
                 {
-                    conn.Open();
-                    // جلب أول 10 نتائج مطابقة لسرعة الأداء
-                    string sql = "SELECT id, full_name, member_code FROM members WHERE full_name LIKE @filter OR member_code LIKE @filter LIMIT 10";
-                    using (var cmd = new SqliteCommand(sql, conn))
+                    lstMembers.Items.Add(new MemberItem
                     {
-                        cmd.Parameters.AddWithValue("@filter", $"%{filter}%");
-                        using (var rdr = cmd.ExecuteReader())
-                        {
-                            while (rdr.Read())
-                            {
-                                lstMembers.Items.Add(new MemberItem
-                                {
-                                    Id = rdr.GetInt32(0),
-                                    Name = rdr.GetString(1),
-                                    Code = rdr.GetString(2)
-                                });
-                            }
-                        }
-                    }
+                        Id = rdr.GetInt32(0),
+                        Name = rdr.IsDBNull(1) ? "" : rdr.GetString(1),
+                        Code = rdr.IsDBNull(2) ? "" : rdr.GetString(2)
+                    });
+                }
+
+                if (lstMembers.Items.Count > 0)
+                {
+                    lstMembers.SelectedIndex = 0;
                 }
             }
             catch (Exception ex)
             {
-                Console.WriteLine("Search Error: " + ex.Message);
+                RoyalAlert.Show("تعذر تحميل قائمة الأعضاء: " + ex.Message, "خطأ قاعدة البيانات");
             }
         }
 
-        private void TxtSearch_KeyDown(object sender, KeyEventArgs e)
+        private void TxtSearch_KeyDown(object? sender, KeyEventArgs e)
         {
             if (e.KeyCode == Keys.Down && lstMembers.Items.Count > 0)
             {
@@ -197,7 +207,11 @@ namespace StudyZoneApp
                 if (lstMembers.SelectedIndex < 0) lstMembers.SelectedIndex = 0;
             }
             if (e.KeyCode == Keys.Enter) SelectAndClose();
-            if (e.KeyCode == Keys.Escape) this.Close();
+            if (e.KeyCode == Keys.Escape)
+            {
+                this.DialogResult = DialogResult.Cancel;
+                this.Close();
+            }
         }
 
         private void SelectAndClose()
@@ -211,41 +225,42 @@ namespace StudyZoneApp
             }
         }
 
-        private void LstMembers_DrawItem(object sender, DrawItemEventArgs e)
+        private void LstMembers_DrawItem(object? sender, DrawItemEventArgs e)
         {
-            if (e.Index < 0) return;
-            var item = (MemberItem)lstMembers.Items[e.Index];
+            if (e.Index < 0 || e.Index >= lstMembers.Items.Count) return;
+            if (lstMembers.Items[e.Index] is not MemberItem item) return;
+
             bool isSelected = (e.State & DrawItemState.Selected) == DrawItemState.Selected;
 
             // تلوين الخلفية (الذهبي عند الاختيار)
-            e.Graphics.FillRectangle(new SolidBrush(isSelected ? goldColor : navyPanel), e.Bounds);
+            using (var bgBrush = new SolidBrush(isSelected ? goldColor : navyPanel))
+            {
+                e.Graphics.FillRectangle(bgBrush, e.Bounds);
+            }
 
             // تلوين النص (داكن عند اختيار الخلفية الذهبية ليكون مقروءاً)
-            Color textColor = isSelected ? navyDeep : Color.White;
-            Color codeColor = isSelected ? Color.FromArgb(60, 60, 60) : Color.DarkGray;
+            Color itemTextColor = isSelected ? navyDeep : Color.White;
+            Color codeColor = isSelected ? Color.FromArgb(60, 60, 60) : Color.Silver;
 
             using (Font nameFont = new Font("Segoe UI Semibold", 11, FontStyle.Bold))
             using (Font codeFont = new Font("Segoe UI Semibold", 9))
+            using (var nameBrush = new SolidBrush(itemTextColor))
+            using (var codeBrush = new SolidBrush(codeColor))
             {
-                // إعداد تنسيق النص ليكون من اليمين إلى اليسار ومحاذاة لليمين
                 StringFormat sf = new StringFormat
                 {
-                    Alignment = StringAlignment.Far, // محاذاة لليمين
-                    FormatFlags = StringFormatFlags.DirectionRightToLeft // الكتابة بالعربية
+                    Alignment = StringAlignment.Far,
+                    FormatFlags = StringFormatFlags.DirectionRightToLeft
                 };
 
-                // حساب المنطقة المتاحة للرسم (مع ترك هامش بسيط من اليمين 10 بكسل)
-                Rectangle textBounds = new Rectangle(e.Bounds.X, e.Bounds.Y, e.Bounds.Width - 10, e.Bounds.Height);
+                Rectangle textBounds = new Rectangle(e.Bounds.X, e.Bounds.Y + 3, e.Bounds.Width - 10, e.Bounds.Height - 3);
+                e.Graphics.DrawString(item.Name, nameFont, nameBrush, textBounds, sf);
 
-                // 1. رسم الاسم في الأعلى (إزاحة 3 بكسل لترك مسافة علوية)
-                e.Graphics.DrawString(item.Name, nameFont, new SolidBrush(textColor), textBounds, sf);
-
-                // 2. رسم الكود تحت الاسم بمسافة (إزاحة 25 بكسل للأسفل لضمان عدم التداخل)
+                string codeLabel = string.IsNullOrWhiteSpace(item.Code) ? "" : $"#{item.Code}";
                 Rectangle codeBounds = new Rectangle(e.Bounds.X, e.Bounds.Y + 25, e.Bounds.Width - 10, e.Bounds.Height - 25);
-                e.Graphics.DrawString($"#{item.Code}", codeFont, new SolidBrush(codeColor), codeBounds, sf);
+                e.Graphics.DrawString(codeLabel, codeFont, codeBrush, codeBounds, sf);
             }
 
-            // رسم خط فاصل بسيط بين العناصر
             if (!isSelected)
             {
                 using (Pen p = new Pen(Color.FromArgb(40, 60, 90), 1))
@@ -258,8 +273,8 @@ namespace StudyZoneApp
         private class MemberItem
         {
             public int Id { get; set; }
-            public string Name { get; set; }
-            public string Code { get; set; }
+            public string Name { get; set; } = "";
+            public string Code { get; set; } = "";
             public override string ToString() => Name;
         }
     }

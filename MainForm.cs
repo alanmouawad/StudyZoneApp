@@ -16,7 +16,6 @@ namespace StudyZoneApp
         private Panel? mainContent;
         private FlowLayoutPanel? cardsPanel;
         private FlowLayoutPanel? seatsPanel;
-        private string dbPath = DatabaseManager.ConnectionString;
 
         // --- متغيرات التنبيه التلقائي والأنظمة الجديدة ---
         private readonly System.Windows.Forms.Timer autoCancelTimer;
@@ -144,12 +143,43 @@ namespace StudyZoneApp
             {
                 using var conn = DatabaseManager.CreateOpenConnection();
 
+                string sqlMembers = @"CREATE TABLE IF NOT EXISTS members (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    full_name TEXT NOT NULL,
+                    phone TEXT,
+                    member_code TEXT,
+                    wallet_balance DECIMAL(10,2) DEFAULT 0,
+                    total_points INTEGER DEFAULT 0
+                );";
+                using var cmdMem = new SqliteCommand(sqlMembers, conn);
+                cmdMem.ExecuteNonQuery();
+
                 try
                 {
                     using var cmd = new SqliteCommand("ALTER TABLE members ADD COLUMN wallet_balance DECIMAL(10,2) DEFAULT 0;", conn);
                     cmd.ExecuteNonQuery();
                 }
                 catch { }
+
+                string sqlVisits = @"CREATE TABLE IF NOT EXISTS visits (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    member_id INTEGER,
+                    seat_number TEXT,
+                    entry_time TEXT,
+                    exit_time TEXT,
+                    cost REAL DEFAULT 0,
+                    duration_minutes INTEGER DEFAULT 0,
+                    FOREIGN KEY(member_id) REFERENCES members(id)
+                );";
+                using var cmdVisits = new SqliteCommand(sqlVisits, conn);
+                cmdVisits.ExecuteNonQuery();
+
+                string sqlSettings = @"CREATE TABLE IF NOT EXISTS settings (
+                    key TEXT PRIMARY KEY,
+                    value TEXT
+                );";
+                using var cmdSettings = new SqliteCommand(sqlSettings, conn);
+                cmdSettings.ExecuteNonQuery();
 
                 string sqlBookings = @"CREATE TABLE IF NOT EXISTS bookings (
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -169,6 +199,39 @@ namespace StudyZoneApp
             {
                 System.Media.SystemSounds.Hand.Play();
                 RoyalAlert.Show("خطأ في تهيئة قاعدة البيانات: " + ex.Message);
+            }
+        }
+
+        private void LoadMemberCards(string term)
+        {
+            if (cardsPanel == null) return;
+            cardsPanel.Controls.Clear();
+            try
+            {
+                using var conn = DatabaseManager.CreateOpenConnection();
+                using var cmd = new SqliteCommand(
+                    "SELECT id, full_name, phone, wallet_balance FROM members WHERE full_name LIKE @s OR member_code LIKE @s",
+                    conn
+                );
+                cmd.Parameters.AddWithValue("@s", "%" + term + "%");
+                using var rdr = cmd.ExecuteReader();
+                int delay = 0;
+                while (rdr.Read())
+                {
+                    var card = CreateMemberCard(
+                        rdr.GetInt32(0),
+                        rdr.GetString(1),
+                        rdr.IsDBNull(2) ? "" : rdr.GetString(2),
+                        rdr.IsDBNull(3) ? 0m : rdr.GetDecimal(3)
+                    );
+                    cardsPanel.Controls.Add(card);
+                    AnimateCardEntrance(card, delay);
+                    delay += 40;
+                }
+            }
+            catch (Exception ex)
+            {
+                RoyalAlert.Show("تعذر تحميل قائمة الأعضاء: " + ex.Message, "خطأ قاعدة البيانات");
             }
         }
 
@@ -557,36 +620,6 @@ namespace StudyZoneApp
 
             mainContent.ResumeLayout(true);
             LoadMemberCards(search);
-        }
-
-        private void LoadMemberCards(string term)
-        {
-            if (cardsPanel == null) return;
-            cardsPanel.Controls.Clear();
-            try
-            {
-                using var conn = DatabaseManager.CreateOpenConnection();
-                using var cmd = new SqliteCommand(
-                    "SELECT id, full_name, phone, wallet_balance FROM members WHERE full_name LIKE @s OR member_code LIKE @s",
-                    conn
-                );
-                cmd.Parameters.AddWithValue("@s", "%" + term + "%");
-                using var rdr = cmd.ExecuteReader();
-                int delay = 0;
-                while (rdr.Read())
-                {
-                    var card = CreateMemberCard(
-                        rdr.GetInt32(0),
-                        rdr.GetString(1),
-                        rdr.IsDBNull(2) ? "" : rdr.GetString(2),
-                        rdr.IsDBNull(3) ? 0m : rdr.GetDecimal(3)
-                    );
-                    cardsPanel.Controls.Add(card);
-                    AnimateCardEntrance(card, delay);
-                    delay += 40;
-                }
-            }
-            catch { }
         }
 
         private Panel CreateMemberCard(int id, string name, string phone, decimal bal)
@@ -1378,8 +1411,6 @@ namespace StudyZoneApp
                         if (memberId != -1)
                         {
                             StartVisit(memberId, tag);
-                            UpdateBookingStatus(tag, "COMPLETED");
-                            ShowDashboard();
                         }
                         else
                         {
@@ -1442,25 +1473,6 @@ namespace StudyZoneApp
             }
             catch (Exception ex) { Console.WriteLine(ex.Message); }
             return memberId;
-        }
-
-        private void UpdateBookingStatus(string seatNum, string status)
-        {
-            try
-            {
-                using var conn = DatabaseManager.CreateOpenConnection();
-                string sql = @"UPDATE bookings
-                               SET status = @st
-                               WHERE seat_number = @sn
-                                 AND booking_date = @date
-                                 AND status = 'PENDING'";
-                using var cmd = new SqliteCommand(sql, conn);
-                cmd.Parameters.AddWithValue("@st", status);
-                cmd.Parameters.AddWithValue("@sn", seatNum);
-                cmd.Parameters.AddWithValue("@date", DateTime.Now.ToString("yyyy-MM-dd"));
-                cmd.ExecuteNonQuery();
-            }
-            catch (Exception ex) { Console.WriteLine(ex.Message); }
         }
 
         private void StartVisit(int mid, string sn)
@@ -1534,8 +1546,13 @@ namespace StudyZoneApp
 
         private void AnimateCardEntrance(Panel p, int delay)
         {
-            System.Windows.Forms.Timer t = new System.Windows.Forms.Timer { Interval = delay + 1 };
-            t.Tick += (s, e) => { p.Visible = true; t.Stop(); t.Dispose(); };
+            System.Windows.Forms.Timer t = new System.Windows.Forms.Timer { Interval = Math.Max(1, delay) };
+            t.Tick += (s, e) =>
+            {
+                if (!p.IsDisposed) p.Visible = true;
+                t.Stop();
+                t.Dispose();
+            };
             t.Start();
         }
 
@@ -1747,7 +1764,7 @@ namespace StudyZoneApp
             property?.SetValue(c, true, null);
         }
 
-        private void btnAddMember_Click(object sender, EventArgs e)
+        private void btnAddMember_Click(object? sender, EventArgs e)
         {
             using (AddMemberForm addForm = new AddMemberForm())
             {
@@ -1845,6 +1862,20 @@ namespace StudyZoneApp
             {
                 RoyalAlert.Show("تفاصيل الخطأ: " + ex.Message, "خطأ في قاعدة البيانات");
             }
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing)
+            {
+                autoCancelTimer.Stop();
+                autoCancelTimer.Dispose();
+                alertTimer.Stop();
+                alertTimer.Dispose();
+                animationTimer.Stop();
+                animationTimer.Dispose();
+            }
+            base.Dispose(disposing);
         }
     }
 

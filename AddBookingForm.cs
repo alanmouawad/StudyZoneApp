@@ -23,12 +23,11 @@ namespace StudyZoneApp
         private Color successColor = Color.FromArgb(40, 167, 69);
         private Color textColor = Color.White;
 
-        private ComboBox comboMembers;
-        private ComboBox comboSeats;
-        private DateTimePicker datePicker;
-        private DateTimePicker timePicker;
-        private NumericUpDown numDuration;
-        private string dbPath = "Data Source=studyzone.db";
+        private ComboBox comboMembers = default!;
+        private ComboBox comboSeats = default!;
+        private DateTimePicker datePicker = default!;
+        private DateTimePicker timePicker = default!;
+        private NumericUpDown numDuration = default!;
 
         // استيراد دوال السحب
         [DllImport("user32.DLL", EntryPoint = "ReleaseCapture")]
@@ -134,7 +133,7 @@ namespace StudyZoneApp
             timePicker = new DateTimePicker
             {
                 Size = new Size(380, 35),
-                Location = new Point(fieldX, startY + (spacing * 3) + 25), // جهة اليمين
+                Location = new Point(fieldX, startY + (spacing * 3) + 25),
                 Format = DateTimePickerFormat.Custom,
                 CustomFormat = "HH:mm",
                 ShowUpDown = true,
@@ -145,11 +144,11 @@ namespace StudyZoneApp
             this.Controls.Add(timePicker);
 
             // 5. عدد الساعات
-            CreateLabel(":مدة الحجز (ساعة)", startY + (spacing * 4), fieldX); // تسمية موازية
+            CreateLabel(":مدة الحجز (ساعة)", startY + (spacing * 4), fieldX);
             numDuration = new NumericUpDown
             {
                 Size = new Size(380, 35),
-                Location = new Point(fieldX, startY + (spacing * 4) + 25), // جهة اليسار
+                Location = new Point(fieldX, startY + (spacing * 4) + 25),
                 Minimum = 1,
                 Maximum = 12,
                 Value = 1,
@@ -216,10 +215,10 @@ namespace StudyZoneApp
         {
             try
             {
-                using var conn = new SqliteConnection(dbPath);
-                conn.Open();
+                using var conn = DatabaseManager.CreateOpenConnection();
                 using var cmd = new SqliteCommand("SELECT id, full_name FROM members ORDER BY full_name ASC", conn);
                 using var rdr = cmd.ExecuteReader();
+                comboMembers.Items.Clear();
                 while (rdr.Read())
                 {
                     comboMembers.Items.Add(new MemberItem { Name = rdr.GetString(1), Id = rdr.GetInt32(0) });
@@ -234,13 +233,14 @@ namespace StudyZoneApp
             int totalSeats = 50;
             try
             {
-                using var conn = new SqliteConnection(dbPath);
-                conn.Open();
-                var result = new SqliteCommand("SELECT value FROM settings WHERE key='total_seats'", conn).ExecuteScalar();
+                using var conn = DatabaseManager.CreateOpenConnection();
+                using var cmd = new SqliteCommand("SELECT value FROM settings WHERE key='total_seats'", conn);
+                var result = cmd.ExecuteScalar();
                 totalSeats = result != null ? Convert.ToInt32(result) : 50;
             }
             catch { }
 
+            comboSeats.Items.Clear();
             for (int i = 1; i <= totalSeats; i++) comboSeats.Items.Add(i.ToString());
         }
 
@@ -259,7 +259,7 @@ namespace StudyZoneApp
             SelectedDate = datePicker.Value.Date;
             SelectedHour = timePicker.Value;
             SelectedDuration = (int)numDuration.Value;
-            DateTime SelectedEndTime = SelectedHour.AddHours(SelectedDuration);
+
             System.Media.SystemSounds.Question.Play();
             this.DialogResult = DialogResult.OK;
             this.Close();
@@ -271,6 +271,5 @@ namespace StudyZoneApp
             public int Id { get; set; }
             public override string ToString() => Name;
         }
-
     }
 }
