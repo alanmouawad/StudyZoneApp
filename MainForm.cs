@@ -6,11 +6,26 @@ using Microsoft.Data.Sqlite;
 using System.Data;
 using System.Windows.Forms.DataVisualization.Charting;
 using System.Drawing.Drawing2D;
+using System.Globalization;
 
 namespace StudyZoneApp
 {
     public class MainForm : Form
     {
+        private sealed class OccupiedSeatInfo
+        {
+            public string MemberName { get; set; } = "";
+            public DateTime EntryTime { get; set; }
+        }
+
+        private sealed class UpcomingBookingInfo
+        {
+            public string MemberName { get; set; } = "";
+            public string StartTime { get; set; } = "";
+            public string EndTime { get; set; } = "";
+            public int RemainingMinutes { get; set; }
+        }
+
         // --- الحاويات والعناصر الأساسية ---
         private Panel? sidebar;
         private Panel? mainContent;
@@ -56,7 +71,7 @@ namespace StudyZoneApp
                           ControlStyles.OptimizedDoubleBuffer |
                           ControlStyles.ResizeRedraw, true);
 
-            this.DoubleBuffered = true;
+            this.DoubleBuffered(true);
 
             // 2. إعدادات التايمر الخاص بالإلغاء التلقائي (Auto Cancel)
             autoCancelTimer = new System.Windows.Forms.Timer();
@@ -102,8 +117,8 @@ namespace StudyZoneApp
             {
                 using var conn = DatabaseManager.CreateOpenConnection();
 
-                string currentDate = DateTime.Now.ToString("yyyy-MM-dd");
-                string currentTime = DateTime.Now.ToString("HH:mm");
+                string currentDate = DateTime.Now.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+                string currentTime = DateTime.Now.ToString("HH:mm", CultureInfo.InvariantCulture);
 
                 string sql = @"UPDATE bookings
                                SET status = 'CANCELLED'
@@ -365,7 +380,8 @@ namespace StudyZoneApp
                 {
                     string sNum = rdr["seat_number"]?.ToString() ?? "";
                     string? entryStr = rdr["entry_time"]?.ToString();
-                    if (!string.IsNullOrEmpty(entryStr) && DateTime.TryParse(entryStr, out DateTime entry))
+                    if (!string.IsNullOrEmpty(entryStr) &&
+                        DateTime.TryParse(entryStr, CultureInfo.InvariantCulture, DateTimeStyles.None, out DateTime entry))
                     {
                         if ((DateTime.Now - entry).TotalHours >= maxSessionHours)
                         {
@@ -380,12 +396,174 @@ namespace StudyZoneApp
 
         private void TriggerSeatFlash(string seatNum)
         {
-            Control[] btns = this.Controls.Find("btnSeat" + seatNum, true);
-            if (btns.Length > 0 && btns[0] is Button btn)
+            if (string.IsNullOrWhiteSpace(seatNum)) return;
+
+            Control? target = null;
+            if (seatsPanel != null && !seatsPanel.IsDisposed)
+            {
+                Control[] foundInSeats = seatsPanel.Controls.Find("btnSeat" + seatNum, true);
+                if (foundInSeats.Length > 0) target = foundInSeats[0];
+            }
+
+            if (target == null)
+            {
+                Control[] btns = this.Controls.Find("btnSeat" + seatNum, true);
+                if (btns.Length > 0) target = btns[0];
+            }
+
+            if (target is Button btn && !btn.IsDisposed)
             {
                 btn.BackColor = (btn.BackColor == dangerColor) ? warningColor : dangerColor;
-                if (!btn.Text.Contains("⚠️")) btn.Text += " ⚠️";
+                btn.ForeColor = Color.White;
+                string baseText = btn.Text.Replace("⚠️", "").Trim();
+                btn.Text = baseText + " ⚠️";
             }
+        }
+
+        private Panel CreateLegendBar()
+        {
+            Panel legendPanel = new Panel
+            {
+                Dock = DockStyle.Top,
+                Height = 28,
+                BackColor = Color.Transparent
+            };
+
+            FlowLayoutPanel itemsFlow = new FlowLayoutPanel
+            {
+                Dock = DockStyle.Fill,
+                FlowDirection = FlowDirection.RightToLeft,
+                WrapContents = false,
+                BackColor = Color.Transparent,
+                Padding = new Padding(10, 2, 10, 2)
+            };
+
+            itemsFlow.Controls.Add(CreateLegendItem("متاح", Color.White, Color.FromArgb(10, 25, 47)));
+            itemsFlow.Controls.Add(CreateLegendItem("مشغول حالياً", Color.FromArgb(153, 0, 51), Color.White));
+            itemsFlow.Controls.Add(CreateLegendItem("حجز مسبق قريب", Color.FromArgb(196, 160, 82), Color.FromArgb(10, 25, 47)));
+
+            legendPanel.Controls.Add(itemsFlow);
+            return legendPanel;
+        }
+
+        private Control CreateLegendItem(string labelText, Color swatchColor, Color textColor)
+        {
+            Panel item = new Panel
+            {
+                Size = new Size(135, 22),
+                BackColor = Color.Transparent,
+                Margin = new Padding(8, 0, 8, 0)
+            };
+
+            Panel swatch = new Panel
+            {
+                Size = new Size(14, 14),
+                Location = new Point(item.Width - 18, 4),
+                BackColor = swatchColor
+            };
+
+            Label lbl = new Label
+            {
+                Text = labelText,
+                ForeColor = Color.FromArgb(220, 220, 220),
+                Font = new Font("Segoe UI Semibold", 8.5f),
+                AutoSize = false,
+                Size = new Size(110, 22),
+                Location = new Point(2, 0),
+                TextAlign = ContentAlignment.MiddleRight,
+                BackColor = Color.Transparent
+            };
+
+            item.Controls.Add(swatch);
+            item.Controls.Add(lbl);
+            return item;
+        }
+
+        private DialogResult ShowReservedSeatActionDialog(string seatNum, string resText)
+        {
+            using Form dialog = new Form
+{
+    Size = new Size(430, 230),
+    BackColor = Color.FromArgb(15, 35, 65),
+    FormBorderStyle = FormBorderStyle.None,
+    StartPosition = FormStartPosition.CenterParent,
+    RightToLeft = RightToLeft.Yes
+};
+dialog.DoubleBuffered(true);
+
+            dialog.Paint += (s, e) =>
+            {
+                e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+                using Pen pen = new Pen(goldColor, 2.5f);
+                e.Graphics.DrawRectangle(pen, 1, 1, dialog.Width - 3, dialog.Height - 3);
+            };
+
+            Label lblTitle = new Label
+            {
+                Text = $"المقعد {seatNum} — حجز مسبق",
+                ForeColor = goldColor,
+                Font = new Font("Segoe UI Semibold", 13, FontStyle.Bold),
+                Size = new Size(390, 35),
+                Location = new Point(20, 18),
+                TextAlign = ContentAlignment.MiddleCenter,
+                BackColor = Color.Transparent
+            };
+
+            Label lblInfo = new Label
+            {
+                Text = $"محجوز لـ: {resText}\nماذا تريد أن تفعل الآن؟",
+                ForeColor = Color.White,
+                Font = new Font("Segoe UI Semibold", 10.5f),
+                Size = new Size(390, 55),
+                Location = new Point(20, 60),
+                TextAlign = ContentAlignment.MiddleCenter,
+                BackColor = Color.Transparent
+            };
+
+            Button btnStart = new Button
+            {
+                Text = "بدء الجلسة",
+                Size = new Size(120, 42),
+                Location = new Point(290, 145),
+                BackColor = successColor,
+                ForeColor = Color.White,
+                FlatStyle = FlatStyle.Flat,
+                Font = new Font("Segoe UI Semibold", 9.5f, FontStyle.Bold),
+                Cursor = Cursors.Hand
+            };
+            btnStart.FlatAppearance.BorderSize = 0;
+            btnStart.Click += (s, e) => { dialog.DialogResult = DialogResult.Yes; dialog.Close(); };
+
+            Button btnCancelBooking = new Button
+            {
+                Text = "إلغاء الحجز",
+                Size = new Size(120, 42),
+                Location = new Point(155, 145),
+                BackColor = dangerColor,
+                ForeColor = Color.White,
+                FlatStyle = FlatStyle.Flat,
+                Font = new Font("Segoe UI Semibold", 9.5f, FontStyle.Bold),
+                Cursor = Cursors.Hand
+            };
+            btnCancelBooking.FlatAppearance.BorderSize = 0;
+            btnCancelBooking.Click += (s, e) => { dialog.DialogResult = DialogResult.No; dialog.Close(); };
+
+            Button btnClose = new Button
+            {
+                Text = "إغلاق",
+                Size = new Size(110, 42),
+                Location = new Point(30, 145),
+                BackColor = Color.FromArgb(60, 75, 100),
+                ForeColor = Color.White,
+                FlatStyle = FlatStyle.Flat,
+                Font = new Font("Segoe UI Semibold", 9.5f, FontStyle.Bold),
+                Cursor = Cursors.Hand
+            };
+            btnClose.FlatAppearance.BorderSize = 0;
+            btnClose.Click += (s, e) => { dialog.DialogResult = DialogResult.Cancel; dialog.Close(); };
+
+            dialog.Controls.AddRange(new Control[] { lblTitle, lblInfo, btnStart, btnCancelBooking, btnClose });
+            return dialog.ShowDialog(this);
         }
 
         public void ShowDashboard()
@@ -395,7 +573,7 @@ namespace StudyZoneApp
             mainContent.SuspendLayout();
             mainContent.Controls.Clear();
             EnableDoubleBuffer(mainContent);
-            this.DoubleBuffered = true;
+            this.DoubleBuffered(true);
 
             // 1. قسم الإحصائيات
             Panel topSection = new Panel
@@ -419,11 +597,15 @@ namespace StudyZoneApp
             statsTable.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 33.33f));
 
             int total = GetTotalSeatsFromDB();
-            var occupied = GetOccupiedSeatsInfo();
+            var occupiedDetails = GetOccupiedSeatsDetails();
+            var upcomingBookings = GetUpcomingBookingsMap();
 
-            statsTable.Controls.Add(CreateStatCard("المقاعد الكلية", total.ToString(), Color.White), 0, 0);
-            statsTable.Controls.Add(CreateStatCard("مشغول حالياً", occupied.Count.ToString(), goldColor), 1, 0);
-            statsTable.Controls.Add(CreateStatCard("متاح الآن", (total - occupied.Count).ToString(), successColor), 2, 0);
+            int occupiedCount = Math.Min(total, occupiedDetails.Count);
+            int availableCount = Math.Max(0, total - occupiedCount);
+
+            statsTable.Controls.Add(CreateStatCard("المقاعد الكلية", total.ToString(CultureInfo.InvariantCulture), Color.White), 0, 0);
+            statsTable.Controls.Add(CreateStatCard("مشغول حالياً", occupiedCount.ToString(CultureInfo.InvariantCulture), goldColor), 1, 0);
+            statsTable.Controls.Add(CreateStatCard("متاح الآن", availableCount.ToString(CultureInfo.InvariantCulture), successColor), 2, 0);
 
             topSection.Controls.Add(statsTable);
 
@@ -448,7 +630,7 @@ namespace StudyZoneApp
             chartsTable.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50f));
 
             chartsTable.Controls.Add(BuildBarChart("أكثر المقاعد طلباً", "SELECT seat_number, COUNT(*) as c FROM visits GROUP BY seat_number ORDER BY c DESC LIMIT 5"), 0, 0);
-            chartsTable.Controls.Add(BuildLineChart("ساعات الذروة", "SELECT strftime('%H', entry_time) as hr, COUNT(*) FROM visits GROUP BY hr"), 1, 0);
+            chartsTable.Controls.Add(BuildLineChart("ساعات الذروة", "SELECT strftime('%H', entry_time) as hr, COUNT(*) FROM visits WHERE entry_time IS NOT NULL GROUP BY hr ORDER BY hr ASC"), 1, 0);
 
             bottomSection.Controls.Add(chartsTable);
 
@@ -470,6 +652,8 @@ namespace StudyZoneApp
                 TextAlign = ContentAlignment.MiddleCenter
             };
 
+            Panel legendBar = CreateLegendBar();
+
             seatsPanel = new FlowLayoutPanel
             {
                 Dock = DockStyle.Fill,
@@ -480,17 +664,24 @@ namespace StudyZoneApp
 
             for (int i = 1; i <= total; i++)
             {
-                string currentSeatNum = i.ToString();
-                bool isOcc = occupied.ContainsKey(currentSeatNum);
-                var currentBooking = GetBookingDetails(currentSeatNum);
-                bool isRes = (currentBooking != null);
+                string currentSeatNum = i.ToString(CultureInfo.InvariantCulture);
+                OccupiedSeatInfo? occInfo = null;
+                UpcomingBookingInfo? currentBooking = null;
+
+                bool isOcc = occupiedDetails.TryGetValue(currentSeatNum, out occInfo);
+                bool hasUpcoming = !isOcc && upcomingBookings.TryGetValue(currentSeatNum, out currentBooking);
+                bool isRes = hasUpcoming && currentBooking != null;
 
                 string buttonDisplaySystemText;
                 string resNote = "";
+                string occTooltipExtra = "";
 
-                if (isOcc)
+                if (isOcc && occInfo != null)
                 {
-                    buttonDisplaySystemText = $"{currentSeatNum}\n{occupied[currentSeatNum]}";
+                    buttonDisplaySystemText = $"{currentSeatNum}\n{occInfo.MemberName}";
+                    TimeSpan elapsed = DateTime.Now - occInfo.EntryTime;
+                    if (elapsed.TotalMinutes < 0) elapsed = TimeSpan.Zero;
+                    occTooltipExtra = $"\nالمنتسب: {occInfo.MemberName}\nالمدة المنقضية: {(int)elapsed.TotalHours} س، {elapsed.Minutes} د\nوقت الدخول: {occInfo.EntryTime:HH:mm}";
                 }
                 else if (isRes && currentBooking != null)
                 {
@@ -507,13 +698,15 @@ namespace StudyZoneApp
                     currentSeatNum,
                     isOcc,
                     isRes,
-                    resNote
+                    resNote,
+                    occTooltipExtra
                 );
 
                 seatsPanel.Controls.Add(seatControl);
             }
 
             centerSection.Controls.Add(seatsPanel);
+            centerSection.Controls.Add(legendBar);
             centerSection.Controls.Add(lblMapTitle);
 
             mainContent.Controls.Add(centerSection);
@@ -836,7 +1029,7 @@ namespace StudyZoneApp
                     var cellValue = grid.Rows[e.RowIndex].Cells["رقم العملية"].Value;
                     if (cellValue != DBNull.Value && cellValue != null)
                     {
-                        int bookingId = Convert.ToInt32(cellValue);
+                        int bookingId = Convert.ToInt32(cellValue, CultureInfo.InvariantCulture);
                         System.Media.SystemSounds.Asterisk.Play();
                         DialogResult dr = RoyalAlert.Show("هل أنت متأكد من إلغاء هذا الحجز؟", "تأكيد", true);
                         if (dr == DialogResult.Yes)
@@ -890,7 +1083,7 @@ namespace StudyZoneApp
             {
                 int mid = f.SelectedMemberId;
                 string sNum = f.SelectedSeat;
-                string bDate = f.SelectedDate.ToString("yyyy-MM-dd");
+                string bDate = f.SelectedDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
 
                 DateTime startT = f.SelectedHour;
                 DateTime endT = startT.AddHours(f.SelectedDuration);
@@ -930,8 +1123,8 @@ namespace StudyZoneApp
             {
                 if (reader.IsDBNull(0) || reader.IsDBNull(1)) continue;
 
-                if (TimeSpan.TryParse(reader.GetString(0), out TimeSpan existingStart) &&
-                    TimeSpan.TryParse(reader.GetString(1), out TimeSpan existingEnd))
+                if (TimeSpan.TryParse(reader.GetString(0), CultureInfo.InvariantCulture, out TimeSpan existingStart) &&
+                    TimeSpan.TryParse(reader.GetString(1), CultureInfo.InvariantCulture, out TimeSpan existingEnd))
                 {
                     if (requestStart < existingEnd && requestEnd > existingStart)
                     {
@@ -955,8 +1148,8 @@ namespace StudyZoneApp
             cmd.Parameters.AddWithValue("@mid", mid);
             cmd.Parameters.AddWithValue("@sn", sNum);
             cmd.Parameters.AddWithValue("@date", bDate);
-            cmd.Parameters.AddWithValue("@st", startT.ToString("HH:mm"));
-            cmd.Parameters.AddWithValue("@et", endT.ToString("HH:mm"));
+            cmd.Parameters.AddWithValue("@st", startT.ToString("HH:mm", CultureInfo.InvariantCulture));
+            cmd.Parameters.AddWithValue("@et", endT.ToString("HH:mm", CultureInfo.InvariantCulture));
             cmd.Parameters.AddWithValue("@dur", duration);
 
             cmd.ExecuteNonQuery();
@@ -1000,7 +1193,7 @@ namespace StudyZoneApp
                 object? result = cmd.ExecuteScalar();
                 if (result != null && result != DBNull.Value)
                 {
-                    return Convert.ToInt32(result);
+                    return Convert.ToInt32(result, CultureInfo.InvariantCulture);
                 }
             }
             catch (Exception ex)
@@ -1015,45 +1208,61 @@ namespace StudyZoneApp
             try
             {
                 using var conn = DatabaseManager.CreateOpenConnection();
+                using var trans = conn.BeginTransaction();
 
                 DateTime entryTime;
                 int memberId;
 
-                using (var cmd = new SqliteCommand("SELECT entry_time, member_id FROM visits WHERE id=@id", conn))
+                using (var cmd = new SqliteCommand("SELECT entry_time, member_id FROM visits WHERE id=@id", conn, trans))
                 {
                     cmd.Parameters.AddWithValue("@id", visitId);
                     using var rdr = cmd.ExecuteReader();
-                    if (!rdr.Read()) return;
+                    if (!rdr.Read())
+                    {
+                        trans.Rollback();
+                        return;
+                    }
 
-                    entryTime = DateTime.Parse(rdr["entry_time"]?.ToString() ?? DateTime.Now.ToString());
+                    string rawEntry = rdr["entry_time"]?.ToString() ?? "";
+                    if (!DateTime.TryParse(rawEntry, CultureInfo.InvariantCulture, DateTimeStyles.None, out entryTime))
+                    {
+                        entryTime = DateTime.Now;
+                    }
                     memberId = rdr.GetInt32(1);
                 }
 
                 double hourlyRate = 5000;
-                using (var rateCmd = new SqliteCommand("SELECT value FROM settings WHERE key='hourly_rate' LIMIT 1", conn))
+                using (var rateCmd = new SqliteCommand("SELECT value FROM settings WHERE key='hourly_rate' LIMIT 1", conn, trans))
                 {
                     var rateObj = rateCmd.ExecuteScalar();
-                    if (rateObj != null) double.TryParse(rateObj.ToString(), out hourlyRate);
+                    if (rateObj != null && double.TryParse(rateObj.ToString(), NumberStyles.Any, CultureInfo.InvariantCulture, out double parsedRate))
+                    {
+                        hourlyRate = parsedRate;
+                    }
                 }
 
                 TimeSpan duration = DateTime.Now - entryTime;
+                if (duration < TimeSpan.Zero) duration = TimeSpan.Zero;
                 double currentVisitHours = Math.Max(0.5, duration.TotalHours);
                 double totalCost = currentVisitHours * hourlyRate;
 
                 decimal walletBalance = 0;
-                using (var balanceObj = new SqliteCommand("SELECT wallet_balance FROM members WHERE id=@mid", conn))
+                using (var balanceObj = new SqliteCommand("SELECT wallet_balance FROM members WHERE id=@mid", conn, trans))
                 {
                     balanceObj.Parameters.AddWithValue("@mid", memberId);
                     var result = balanceObj.ExecuteScalar();
-                    if (result != null && result != DBNull.Value) walletBalance = Convert.ToDecimal(result);
+                    if (result != null && result != DBNull.Value)
+                    {
+                        walletBalance = Convert.ToDecimal(result, CultureInfo.InvariantCulture);
+                    }
                 }
 
-                string msg = $"الوقت: {duration.Hours} س، {duration.Minutes} د\n" +
+                string msg = $"الوقت: {(int)duration.TotalHours} س، {duration.Minutes} د\n" +
                              $"التكلفة: {totalCost:N0} ل.س\n";
 
                 if (walletBalance >= (decimal)totalCost)
                 {
-                    using var updateMember = new SqliteCommand("UPDATE members SET wallet_balance = wallet_balance - @cost WHERE id=@mid", conn);
+                    using var updateMember = new SqliteCommand("UPDATE members SET wallet_balance = wallet_balance - @cost WHERE id=@mid", conn, trans);
                     updateMember.Parameters.AddWithValue("@cost", (decimal)totalCost);
                     updateMember.Parameters.AddWithValue("@mid", memberId);
                     updateMember.ExecuteNonQuery();
@@ -1064,9 +1273,9 @@ namespace StudyZoneApp
                     msg += "⚠️ رصيد غير كافٍ للخصم التلقائي.\n";
                 }
 
-                using (var updateVisit = new SqliteCommand("UPDATE visits SET exit_time=@exit, cost=@cost, duration_minutes=@dur WHERE id=@id", conn))
+                using (var updateVisit = new SqliteCommand("UPDATE visits SET exit_time=@exit, cost=@cost, duration_minutes=@dur WHERE id=@id", conn, trans))
                 {
-                    updateVisit.Parameters.AddWithValue("@exit", DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss"));
+                    updateVisit.Parameters.AddWithValue("@exit", DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture));
                     updateVisit.Parameters.AddWithValue("@cost", totalCost);
                     updateVisit.Parameters.AddWithValue("@dur", (int)duration.TotalMinutes);
                     updateVisit.Parameters.AddWithValue("@id", visitId);
@@ -1082,11 +1291,13 @@ namespace StudyZoneApp
                     )
                     WHERE id = @mid";
 
-                using (var updatePoints = new SqliteCommand(pointSql, conn))
+                using (var updatePoints = new SqliteCommand(pointSql, conn, trans))
                 {
                     updatePoints.Parameters.AddWithValue("@mid", memberId);
                     updatePoints.ExecuteNonQuery();
                 }
+
+                trans.Commit();
 
                 System.Media.SystemSounds.Asterisk.Play();
                 RoyalAlert.Show(msg + "✨ تم تحديث رصيد النقاط التراكمي.", "إنهاء الزيارة");
@@ -1135,12 +1346,31 @@ namespace StudyZoneApp
                 using var conn = DatabaseManager.CreateOpenConnection();
                 using var cmd = new SqliteCommand(sql, conn);
                 using var rdr = cmd.ExecuteReader();
-                while (rdr.Read()) s.Points.AddXY(rdr[0]?.ToString(), rdr.GetInt32(1));
+                while (rdr.Read())
+                {
+                    if (rdr.IsDBNull(0) || rdr.IsDBNull(1)) continue;
+                    string label = rdr[0]?.ToString() ?? "";
+                    if (string.IsNullOrWhiteSpace(label)) continue;
+                    s.Points.AddXY(label, rdr.GetInt32(1));
+                }
             }
             catch { }
 
             chart.Series.Add(s);
             chart.Titles.Add(new Title(title, Docking.Top, new Font("Segoe UI Semibold", 14, FontStyle.Bold), goldColor));
+
+            if (s.Points.Count == 0)
+            {
+                chart.Annotations.Add(new TextAnnotation
+                {
+                    Text = "لا توجد بيانات زيارات كافية بعد",
+                    ForeColor = Color.FromArgb(180, 200, 220),
+                    Font = new Font("Segoe UI Semibold", 10),
+                    X = 50,
+                    Y = 55,
+                    AnchorAlignment = ContentAlignment.MiddleCenter
+                });
+            }
 
             return chart;
         }
@@ -1179,12 +1409,31 @@ namespace StudyZoneApp
                 using var conn = DatabaseManager.CreateOpenConnection();
                 using var cmd = new SqliteCommand(sql, conn);
                 using var rdr = cmd.ExecuteReader();
-                while (rdr.Read()) s.Points.AddXY(rdr[0]?.ToString() + ":00", rdr.GetInt32(1));
+                while (rdr.Read())
+                {
+                    if (rdr.IsDBNull(0) || rdr.IsDBNull(1)) continue;
+                    string hr = rdr[0]?.ToString() ?? "";
+                    if (string.IsNullOrWhiteSpace(hr)) continue;
+                    s.Points.AddXY(hr + ":00", rdr.GetInt32(1));
+                }
             }
             catch { }
 
             chart.Series.Add(s);
             chart.Titles.Add(new Title(title, Docking.Top, new Font("Segoe UI Semibold", 14, FontStyle.Bold), goldColor));
+
+            if (s.Points.Count == 0)
+            {
+                chart.Annotations.Add(new TextAnnotation
+                {
+                    Text = "لا توجد بيانات ساعات ذروة بعد",
+                    ForeColor = Color.FromArgb(180, 200, 220),
+                    Font = new Font("Segoe UI Semibold", 10),
+                    X = 50,
+                    Y = 55,
+                    AnchorAlignment = ContentAlignment.MiddleCenter
+                });
+            }
 
             return chart;
         }
@@ -1298,7 +1547,7 @@ namespace StudyZoneApp
             return cardBorder;
         }
 
-        private Control CreateSeatButton(string text, string tag, bool isOcc, bool isRes = false, string resText = "")
+        private Control CreateSeatButton(string text, string tag, bool isOcc, bool isRes = false, string resText = "", string occDetails = "")
         {
             Panel cardBorder = new Panel
             {
@@ -1330,8 +1579,11 @@ namespace StudyZoneApp
                 ReshowDelay = 100
             };
 
-            string infoMessage = isOcc ? "هذا المقعد مشغول حالياً بزيارة نشطة." :
-                                isRes ? $"هذا المقعد لديه حجز مسبق: {resText}" : "المقعد متاح حالياً.";
+            string infoMessage = isOcc
+                ? $"هذا المقعد مشغول حالياً بزيارة نشطة.{occDetails}"
+                : isRes
+                    ? $"هذا المقعد لديه حجز مسبق: {resText}"
+                    : "المقعد متاح حالياً.";
             seatInfoTip.SetToolTip(btnSeat, infoMessage);
 
             btnSeat.Tag = new { SeatNumber = tag, IsOccupied = isOcc, IsReserved = isRes };
@@ -1403,9 +1655,9 @@ namespace StudyZoneApp
                 }
                 else if (isRes)
                 {
-                    DialogResult startRes = RoyalAlert.Show($"المقعد {tag} محجوز لـ: {resText}\nهل تريد بدء الجلسة الآن؟", "تأكيد الحجز", true);
+                    DialogResult actionResult = ShowReservedSeatActionDialog(tag, resText);
 
-                    if (startRes == DialogResult.Yes)
+                    if (actionResult == DialogResult.Yes)
                     {
                         int memberId = GetMemberIdFromBooking(tag);
                         if (memberId != -1)
@@ -1417,22 +1669,17 @@ namespace StudyZoneApp
                             RoyalAlert.Show("تعذر العثور على بيانات العضو المرتبطة.");
                         }
                     }
-                    else
+                    else if (actionResult == DialogResult.No)
                     {
-                        DialogResult cancelRes = RoyalAlert.Show("هل تريد إلغاء الحجز المسبق لهذا المقعد وإعادته متاحاً؟", "إلغاء الحجز", true);
-
-                        if (cancelRes == DialogResult.Yes)
+                        int? bookingId = GetPendingBookingIdBySeat(tag, DateTime.Now.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
+                        if (bookingId.HasValue)
                         {
-                            int? bookingId = GetPendingBookingIdBySeat(tag, DateTime.Now.ToString("yyyy-MM-dd"));
-                            if (bookingId.HasValue)
-                            {
-                                CancelBooking(bookingId.Value, confirmFirst: false);
-                                ShowDashboard();
-                            }
-                            else
-                            {
-                                RoyalAlert.Show("تعذر العثور على حجز نشط لهذا المقعد اليوم.", "تنبيه");
-                            }
+                            CancelBooking(bookingId.Value, confirmFirst: false);
+                            ShowDashboard();
+                        }
+                        else
+                        {
+                            RoyalAlert.Show("تعذر العثور على حجز نشط لهذا المقعد اليوم.", "تنبيه");
                         }
                     }
                 }
@@ -1467,9 +1714,9 @@ namespace StudyZoneApp
                                LIMIT 1";
                 using var cmd = new SqliteCommand(sql, conn);
                 cmd.Parameters.AddWithValue("@sn", seatNum);
-                cmd.Parameters.AddWithValue("@date", DateTime.Now.ToString("yyyy-MM-dd"));
+                cmd.Parameters.AddWithValue("@date", DateTime.Now.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
                 object? result = cmd.ExecuteScalar();
-                if (result != null && result != DBNull.Value) memberId = Convert.ToInt32(result);
+                if (result != null && result != DBNull.Value) memberId = Convert.ToInt32(result, CultureInfo.InvariantCulture);
             }
             catch (Exception ex) { Console.WriteLine(ex.Message); }
             return memberId;
@@ -1488,7 +1735,7 @@ namespace StudyZoneApp
                 {
                     cmdVisit.Parameters.AddWithValue("@mid", mid);
                     cmdVisit.Parameters.AddWithValue("@sn", sn);
-                    cmdVisit.Parameters.AddWithValue("@entry", DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss"));
+                    cmdVisit.Parameters.AddWithValue("@entry", DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture));
                     cmdVisit.ExecuteNonQuery();
                 }
 
@@ -1503,7 +1750,7 @@ namespace StudyZoneApp
                 {
                     cmdBook.Parameters.AddWithValue("@mid", mid);
                     cmdBook.Parameters.AddWithValue("@sn", sn);
-                    cmdBook.Parameters.AddWithValue("@today", DateTime.Now.ToString("yyyy-MM-dd"));
+                    cmdBook.Parameters.AddWithValue("@today", DateTime.Now.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
                     cmdBook.ExecuteNonQuery();
                 }
 
@@ -1524,7 +1771,7 @@ namespace StudyZoneApp
                 using var cmd = new SqliteCommand("SELECT id FROM visits WHERE seat_number=@sn AND exit_time IS NULL LIMIT 1", conn);
                 cmd.Parameters.AddWithValue("@sn", sn);
                 object? vid = cmd.ExecuteScalar();
-                if (vid != null && vid != DBNull.Value) EndVisit(Convert.ToInt32(vid));
+                if (vid != null && vid != DBNull.Value) EndVisit(Convert.ToInt32(vid, CultureInfo.InvariantCulture));
             }
             catch { }
         }
@@ -1536,7 +1783,7 @@ namespace StudyZoneApp
                 using var conn = DatabaseManager.CreateOpenConnection();
                 using var cmd = new SqliteCommand("SELECT value FROM settings WHERE key='max_session_hours' LIMIT 1", conn);
                 var val = cmd.ExecuteScalar();
-                if (val != null && double.TryParse(val.ToString(), out double parsed))
+                if (val != null && double.TryParse(val.ToString(), NumberStyles.Any, CultureInfo.InvariantCulture, out double parsed))
                 {
                     maxSessionHours = parsed;
                 }
@@ -1556,21 +1803,106 @@ namespace StudyZoneApp
             t.Start();
         }
 
-        private Dictionary<string, string> GetOccupiedSeatsInfo()
+        private Dictionary<string, OccupiedSeatInfo> GetOccupiedSeatsDetails()
         {
-            var d = new Dictionary<string, string>();
+            var result = new Dictionary<string, OccupiedSeatInfo>();
             try
             {
                 using var conn = DatabaseManager.CreateOpenConnection();
                 using var cmd = new SqliteCommand(
-                    "SELECT v.seat_number, m.full_name FROM visits v JOIN members m ON v.member_id=m.id WHERE v.exit_time IS NULL",
+                    "SELECT v.seat_number, m.full_name, v.entry_time FROM visits v JOIN members m ON v.member_id=m.id WHERE v.exit_time IS NULL ORDER BY v.id DESC",
                     conn
                 );
                 using var rdr = cmd.ExecuteReader();
-                while (rdr.Read()) d[rdr[0]?.ToString() ?? ""] = rdr[1]?.ToString() ?? "";
+                while (rdr.Read())
+                {
+                    string seatNum = rdr[0]?.ToString() ?? "";
+                    if (string.IsNullOrWhiteSpace(seatNum) || result.ContainsKey(seatNum)) continue;
+
+                    string memberName = rdr[1]?.ToString() ?? "";
+                    string rawEntry = rdr[2]?.ToString() ?? "";
+                    if (!DateTime.TryParse(rawEntry, CultureInfo.InvariantCulture, DateTimeStyles.None, out DateTime entry))
+                    {
+                        entry = DateTime.Now;
+                    }
+
+                    result[seatNum] = new OccupiedSeatInfo
+                    {
+                        MemberName = memberName,
+                        EntryTime = entry
+                    };
+                }
             }
             catch { }
+            return result;
+        }
+
+        private Dictionary<string, string> GetOccupiedSeatsInfo()
+        {
+            var d = new Dictionary<string, string>();
+            foreach (var kvp in GetOccupiedSeatsDetails())
+            {
+                d[kvp.Key] = kvp.Value.MemberName;
+            }
             return d;
+        }
+
+        private Dictionary<string, UpcomingBookingInfo> GetUpcomingBookingsMap()
+        {
+            var map = new Dictionary<string, UpcomingBookingInfo>();
+            try
+            {
+                using var conn = DatabaseManager.CreateOpenConnection();
+
+                DateTime nowDt = DateTime.Now;
+                string currentTime = nowDt.ToString("HH:mm", CultureInfo.InvariantCulture);
+                string today = nowDt.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+                string maxStartTime = nowDt.AddMinutes(75).ToString("HH:mm", CultureInfo.InvariantCulture);
+
+                string sql = @"SELECT b.seat_number, m.full_name, b.start_time, b.end_time
+                               FROM bookings b
+                               JOIN members m ON b.member_id = m.id
+                               WHERE b.booking_date = @date
+                                 AND b.status = 'PENDING'
+                                 AND b.start_time >= @now
+                                 AND b.start_time <= @limit
+                               ORDER BY b.start_time ASC";
+
+                using var cmd = new SqliteCommand(sql, conn);
+                cmd.Parameters.AddWithValue("@date", today);
+                cmd.Parameters.AddWithValue("@now", currentTime);
+                cmd.Parameters.AddWithValue("@limit", maxStartTime);
+
+                using var rdr = cmd.ExecuteReader();
+                while (rdr.Read())
+                {
+                    string seatNum = rdr.IsDBNull(0) ? "" : (rdr.GetString(0) ?? "");
+                    if (string.IsNullOrWhiteSpace(seatNum) || map.ContainsKey(seatNum)) continue;
+
+                    string startTimeStr = rdr.IsDBNull(2) ? "" : rdr.GetString(2);
+                    string endTimeStr = rdr.IsDBNull(3) ? startTimeStr : rdr.GetString(3);
+
+                    int remainingMinutes = 0;
+                    if (TimeSpan.TryParse(endTimeStr, CultureInfo.InvariantCulture, out TimeSpan end) &&
+                        TimeSpan.TryParse(currentTime, CultureInfo.InvariantCulture, out TimeSpan nowSpan))
+                    {
+                        remainingMinutes = (int)(end - nowSpan).TotalMinutes;
+                    }
+
+                    map[seatNum] = new UpcomingBookingInfo
+                    {
+                        MemberName = rdr.IsDBNull(1) ? "" : rdr.GetString(1),
+                        StartTime = startTimeStr,
+                        EndTime = endTimeStr,
+                        RemainingMinutes = remainingMinutes
+                    };
+                }
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine("Error in GetUpcomingBookingsMap: " + ex.Message);
+            }
+            return map;
         }
 
         private void OpenSettings() { using var f = new SettingsForm(); f.ShowDialog(); LoadMaxHoursSetting(); ShowDashboard(); }
@@ -1583,59 +1915,23 @@ namespace StudyZoneApp
                 using var conn = DatabaseManager.CreateOpenConnection();
                 using var cmd = new SqliteCommand("SELECT value FROM settings WHERE key='total_seats' LIMIT 1", conn);
                 var result = cmd.ExecuteScalar();
-                return result != null ? Convert.ToInt32(result) : 50;
+                return result != null ? Convert.ToInt32(result, CultureInfo.InvariantCulture) : 50;
             }
             catch { return 50; }
         }
 
         private dynamic? GetBookingDetails(string sn)
         {
-            try
+            var map = GetUpcomingBookingsMap();
+            if (map.TryGetValue(sn, out UpcomingBookingInfo? info))
             {
-                using var conn = DatabaseManager.CreateOpenConnection();
-
-                string currentTime = DateTime.Now.ToString("HH:mm");
-                string today = DateTime.Now.ToString("yyyy-MM-dd");
-                string maxStartTime = DateTime.Now.AddMinutes(75).ToString("HH:mm");
-
-                string sql = @"SELECT m.full_name, b.start_time, b.end_time
-                               FROM bookings b
-                               JOIN members m ON b.member_id = m.id
-                               WHERE b.seat_number = @sn
-                                 AND b.booking_date = @date
-                                 AND b.status = 'PENDING'
-                                 AND b.start_time >= @now
-                                 AND b.start_time <= @limit
-                               ORDER BY b.start_time ASC
-                               LIMIT 1";
-
-                using var cmd = new SqliteCommand(sql, conn);
-                cmd.Parameters.AddWithValue("@sn", sn);
-                cmd.Parameters.AddWithValue("@date", today);
-                cmd.Parameters.AddWithValue("@now", currentTime);
-                cmd.Parameters.AddWithValue("@limit", maxStartTime);
-
-                using var rdr = cmd.ExecuteReader();
-                if (rdr.Read())
+                return new
                 {
-                    string startTimeStr = rdr.GetString(1);
-                    string endTimeStr = rdr.IsDBNull(2) ? startTimeStr : rdr.GetString(2);
-
-                    TimeSpan end = TimeSpan.Parse(endTimeStr);
-                    TimeSpan remaining = end - TimeSpan.Parse(currentTime);
-
-                    return new
-                    {
-                        MemberName = rdr.GetString(0),
-                        StartTime = startTimeStr,
-                        EndTime = endTimeStr,
-                        RemainingMinutes = (int)remaining.TotalMinutes
-                    };
-                }
-            }
-            catch (Exception ex)
-            {
-                Console.WriteLine("Error in GetBookingDetails: " + ex.Message);
+                    info.MemberName,
+                    info.StartTime,
+                    info.EndTime,
+                    info.RemainingMinutes
+                };
             }
             return null;
         }
@@ -1654,7 +1950,7 @@ namespace StudyZoneApp
                     lastCheckDate = result != null && result != DBNull.Value ? result.ToString() ?? "" : "";
                 }
 
-                string today = DateTime.Now.ToString("yyyy-MM-dd");
+                string today = DateTime.Now.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
                 if (lastCheckDate == today)
                 {
                     return;
@@ -1846,7 +2142,7 @@ namespace StudyZoneApp
                 using (var cmd = new SqliteCommand(checkKeySql, conn))
                 {
                     object? result = cmd.ExecuteScalar();
-                    count = (result != null && result != DBNull.Value) ? Convert.ToInt32(result) : 0;
+                    count = (result != null && result != DBNull.Value) ? Convert.ToInt32(result, CultureInfo.InvariantCulture) : 0;
                 }
 
                 if (count == 0)

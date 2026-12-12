@@ -106,74 +106,74 @@ namespace StudyZoneApp
         }
 
         private void BtnLogin_Click(object? sender, EventArgs e)
-{
-    string user = txtUsername.Text.Trim();
-    string pass = txtPassword.Text;
-
-    if (string.IsNullOrEmpty(user) || string.IsNullOrEmpty(pass))
-    {
-        lblError.Text = "يرجى إدخال اسم المستخدم وكلمة المرور";
-        lblError.Visible = true;
-        return;
-    }
-
-    try
-    {
-        using var conn = DatabaseManager.CreateOpenConnection();
-        string sql = "SELECT id, password FROM users WHERE username = @u LIMIT 1";
-        using var cmd = new SqliteCommand(sql, conn);
-        cmd.Parameters.AddWithValue("@u", user);
-
-        int? userId = null;
-        string? storedValue = null;
-
-        using (var rdr = cmd.ExecuteReader())
         {
-            if (rdr.Read())
+            string user = txtUsername.Text.Trim();
+            string pass = txtPassword.Text;
+
+            if (string.IsNullOrEmpty(user) || string.IsNullOrEmpty(pass))
             {
-                userId = rdr.GetInt32(0);
-                storedValue = rdr.IsDBNull(1) ? null : rdr.GetString(1);
-            }
-        }
-
-        if (userId == null || string.IsNullOrEmpty(storedValue))
-        {
-            lblError.Text = "اسم المستخدم أو كلمة المرور غير صحيحة";
-            lblError.Visible = true;
-            return;
-        }
-
-        bool isHashedFormat = storedValue.Split('.').Length == 3;
-        bool isValid = isHashedFormat
-            ? PasswordHasher.VerifyPassword(pass, storedValue)
-            : storedValue == pass;
-
-        if (isValid)
-        {
-            // Upgrade legacy plaintext password to PBKDF2 hash in place
-            if (!isHashedFormat)
-            {
-                string upgradedHash = PasswordHasher.HashPassword(pass);
-                using var updateCmd = new SqliteCommand("UPDATE users SET password = @p WHERE id = @id", conn);
-                updateCmd.Parameters.AddWithValue("@p", upgradedHash);
-                updateCmd.Parameters.AddWithValue("@id", userId.Value);
-                updateCmd.ExecuteNonQuery();
+                lblError.Text = "يرجى إدخال اسم المستخدم وكلمة المرور";
+                lblError.Visible = true;
+                return;
             }
 
-            lblError.Visible = false;
-            this.DialogResult = DialogResult.OK;
-            this.Close();
+            try
+            {
+                using var conn = DatabaseManager.CreateOpenConnection();
+                string sql = "SELECT id, password FROM users WHERE username = @u LIMIT 1";
+                using var cmd = new SqliteCommand(sql, conn);
+                cmd.Parameters.AddWithValue("@u", user);
+
+                int? userId = null;
+                string? storedValue = null;
+
+                using (var rdr = cmd.ExecuteReader())
+                {
+                    if (rdr.Read())
+                    {
+                        userId = rdr.GetInt32(0);
+                        storedValue = rdr.IsDBNull(1) ? null : rdr.GetString(1);
+                    }
+                }
+
+                if (userId == null || string.IsNullOrEmpty(storedValue))
+                {
+                    lblError.Text = "اسم المستخدم أو كلمة المرور غير صحيحة";
+                    lblError.Visible = true;
+                    return;
+                }
+
+                bool isHashedFormat = storedValue.Split('.').Length == 3;
+                bool isValid = isHashedFormat
+                    ? PasswordHasher.VerifyPassword(pass, storedValue)
+                    : storedValue == pass;
+
+                if (isValid)
+                {
+                    // Upgrade legacy plaintext password to PBKDF2 hash in place
+                    if (!isHashedFormat)
+                    {
+                        string upgradedHash = PasswordHasher.HashPassword(pass);
+                        using var updateCmd = new SqliteCommand("UPDATE users SET password = @p WHERE id = @id", conn);
+                        updateCmd.Parameters.AddWithValue("@p", upgradedHash);
+                        updateCmd.Parameters.AddWithValue("@id", userId.Value);
+                        updateCmd.ExecuteNonQuery();
+                    }
+
+                    lblError.Visible = false;
+                    this.DialogResult = DialogResult.OK;
+                    this.Close();
+                }
+                else
+                {
+                    lblError.Text = "اسم المستخدم أو كلمة المرور غير صحيحة";
+                    lblError.Visible = true;
+                }
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show("Technical Error: " + ex.Message);
+            }
         }
-        else
-        {
-            lblError.Text = "اسم المستخدم أو كلمة المرور غير صحيحة";
-            lblError.Visible = true;
-        }
-    }
-    catch (Exception ex)
-    {
-        MessageBox.Show("Technical Error: " + ex.Message);
-    }
-}
     }
 }
